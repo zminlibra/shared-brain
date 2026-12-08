@@ -1,0 +1,28 @@
+# 运行时数据（每个人自己的记忆，不进版本库）
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# 评测产物
+evals/eval_report.md
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+
+# 编辑器
+.vscode/
+.idea/
+.DS_Store
+
+# ������
+*health_report.md
+*health_history.jsonl
+��챨��.md
+����¼.jsonl

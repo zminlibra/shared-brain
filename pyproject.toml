@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shared-brain"
+version = "0.1.0"
+description = "给多个 AI 客户端共用的本地长期记忆层：只追加事件流 + 双层混合检索"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "mcp>=2.0.0",
+    "sentence-transformers>=2.7.0",
+    "numpy>=1.24",
+    "jieba>=0.42",
+]
+
+[project.scripts]
+shared-brain = "shared_brain.server:main"
+shared-brain-health = "shared_brain.health:main"
+
+[tool.setuptools.packages.find]
+include = ["shared_brain*"]

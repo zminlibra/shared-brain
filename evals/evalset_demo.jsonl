@@ -1,0 +1,15 @@
+# 演示用评测集：针对 examples/demo_corpus 的虚构语料，只为证明评测流程能跑通。
+# 换成自己的评测集：同格式写一份，把 gold 指到你自己语料的事件 id 与节标题即可。
+# 格式：{"id","type","q","gold":{"event_ids":[...],"sections":[...]}}
+{"id":"d01","type":"fact","q":"复合果蔬汁的护色用的是哪种天然方案","gold":{"event_ids":[2],"sections":["二、项目全景"]}}
+{"id":"d02","type":"fact","q":"野樱莓和梨汁的配比定成多少","gold":{"event_ids":[6],"sections":["二、项目全景"]}}
+{"id":"d03","type":"fact","q":"双乙酰过表达做到什么程度了","gold":{"event_ids":[4],"sections":["二、项目全景"]}}
+{"id":"d04","type":"semantic","q":"为什么不在 SpCas9 上继续耗时间","gold":{"event_ids":[5],"sections":["二、项目全景"]}}
+{"id":"d05","type":"semantic","q":"配置写到错的地方会有什么后果","gold":{"event_ids":[3],"sections":["四、踩过的坑"]}}
+{"id":"d06","type":"semantic","q":"什么时候该编译交接文档","gold":{"event_ids":[1],"sections":["三、记忆同步机制"]}}
+{"id":"d07","type":"crosslayer","q":"张三在语言和输出风格上有什么要求","gold":{"event_ids":[],"sections":["偏好"]}}
+{"id":"d08","type":"crosslayer","q":"张三的电脑是什么配置","gold":{"event_ids":[],"sections":["硬件环境"]}}
+{"id":"n01","type":"negative","q":"离心机的型号是什么","gold":{}}
+{"id":"n02","type":"negative","q":"免疫组化用了什么抗体","gold":{}}
+{"id":"n03","type":"negative","q":"办公室门牌号是多少","gold":{}}
+{"id":"n04","type":"negative","q":"上个月的差旅报销下来了吗","gold":{}}

@@ -1,0 +1,6 @@
+{"ts":"2026-10-01","author":"助手","type":"protocol","topic":"同步机制升级","content":"记忆同步改为事件日志 + 编译两层制：事件日志只追加，交接文档只由 librarian 编译。编译触发条件为未编译事件达 20 条、用户明确要求，或距上次编译超一个月。","source":"AI归纳","ref":"示例交接文档 §三"}
+{"ts":"2026-10-03","author":"张三","type":"decision","topic":"护色改用天然方案","content":"复合果蔬汁不用化学抗坏血酸与柠檬酸，改用刺梨汁做维生素 C 主力、柠檬汁补有机酸协同，目标是清洁标签。","source":"原话","ref":"示例交接文档 §二A"}
+{"ts":"2026-10-05","author":"助手","type":"pitfall","topic":"配置文件写错profile","content":"桌面版应用只加载 profiles/desktop 的配置，写到 profiles/web 不报错也不生效。验收标准是会话里真调通一个只读工具拿到返回，不能只看进程状态。","source":"AI归纳","ref":"示例交接文档 §4.3"}
+{"ts":"2026-10-08","author":"助手","type":"milestone","topic":"双乙酰过表达验证完成","content":"关键酶单独过表达后双乙酰产量提升明显，qRT-PCR 显示表达量上调约 50 倍。下一步做敲除交叉验证，走蔗糖反选与内源 Type I-F CRISPR 两条路线。","source":"AI归纳","ref":"示例交接文档 §二B"}
+{"ts":"2026-10-12","author":"张三","type":"decision","topic":"SpCas9路线放弃","content":"标准 SpCas9 在这株菌上长期失灵，不再在它身上耗时间；敲除交叉验证走传统同源重组保底、内源 Type I-F 系统做创新。","source":"原话","ref":"示例交接文档 §二B"}
+{"ts":"2026-10-15","author":"助手","type":"deliverable","topic":"护色工艺方案定稿","content":"主配比定为野樱莓原汁 45% : 梨汁 55%，感官最优。工艺含两段式加汁、80℃/15s 温和巴氏、第三元酶解后加入三条要点。","source":"AI归纳","ref":"示例交接文档 §二A"}
