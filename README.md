@@ -170,7 +170,7 @@ Method, question design and reproduction steps: [`docs/evaluation.md`](docs/eval
 
 ## Full technical report
 
-Design rationale and measurements: [`docs/technical-report.zh-CN.md`](docs/technical-report.zh-CN.md) (Chinese; English translation pending). Covers the trade-offs behind each decision including the alternatives that were rejected, retrieval implementation and where the parameters come from, fourteen post-mortems, and eight open limitations.
+Design rationale and measurements: [`docs/technical-report.md`](docs/technical-report.md). Covers the trade-offs behind each decision including the alternatives that were rejected, retrieval implementation and where the parameters come from, fourteen post-mortems, and eight open limitations.
 
 ## Layout
 
