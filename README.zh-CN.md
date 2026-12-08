@@ -6,6 +6,8 @@
 
 **中文 | [English](README.md)**
 
+[![CI](https://github.com/zminlibra/shared-brain/actions/workflows/ci.yml/badge.svg)](https://github.com/zminlibra/shared-brain/actions/workflows/ci.yml)
+
 ---
 
 ## 为什么做这个

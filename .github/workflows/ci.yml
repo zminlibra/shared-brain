@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: smoke + eval (py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      # 嵌入模型约 90 MB，缓存住，别每次 CI 都从 HuggingFace 拉
+      - name: Cache embedding model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ runner.os }}-bge-small-zh-v1.5
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Smoke test
+        run: python tests/smoke.py
+
+      # 回归门：hit@5 低于 75% 或负例拒答低于 75% 就红。
+      # 这里是自带的示例语料基线（hit@5 80.0% / 拒答 80.0%），留了 5 个点的余量。
+      - name: Evaluation (with regression gate)
+        run: |
+          set -o pipefail
+          python evals/run_eval.py --min-hit5 0.75 --min-abstain 0.75 | tee eval.log
+
+      - name: Publish metrics to job summary
+        if: always()
+        run: |
+          {
+            echo "## Retrieval metrics"
+            echo ""
+            echo '```'
+            sed -n '/评测完成/,$p' eval.log || tail -30 eval.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload eval report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report-py${{ matrix.python-version }}
+          path: |
+            evals/eval_report.md
+            eval.log
+          if-no-files-found: warn

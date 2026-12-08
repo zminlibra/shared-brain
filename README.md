@@ -6,6 +6,8 @@ One source of truth. Three layers. Append-only. Auditable.
 
 **English | [中文](README.zh-CN.md)**
 
+[![CI](https://github.com/zminlibra/shared-brain/actions/workflows/ci.yml/badge.svg)](https://github.com/zminlibra/shared-brain/actions/workflows/ci.yml)
+
 ---
 
 ## Why this exists
@@ -65,8 +67,11 @@ pip install -r requirements.txt
 # Smoke test: builds a DB in a temp dir, seeds events, builds the archive, runs a query
 python tests/smoke.py
 
-# Demo evaluation (50 questions bundled, runs against the example corpus)
+# Demo evaluation (50 questions bundled). Bootstraps its own dataset on first run.
 python evals/run_eval.py
+
+# With a regression gate — exits non-zero if retrieval quality drops
+python evals/run_eval.py --min-hit5 0.75 --min-abstain 0.75
 ```
 
 No configuration needed for the smoke test. First run downloads the embedding model (~90 MB); set `SB_EMBED_DIR` to use a local copy instead.

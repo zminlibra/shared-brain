@@ -19,8 +19,10 @@ import io
 import json
 import os
 import re
+import shutil
 import sys
 import time
+import argparse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -147,8 +149,40 @@ def load_evalset():
     return items
 
 
+def ensure_dataset():
+    """自举：数据目录/库/归档任一缺失就现建。
+
+    目的：全新 clone 下来直接 `python evals/run_eval.py` 就能出数据，
+    不依赖读者先手动跑过初始化。CI 里也不用多一步。
+    """
+    from shared_brain import config
+    os.makedirs(config.DATA_DIR, exist_ok=True)
+    jsonl_dir = os.path.dirname(brain_db.JSONL_PATH)
+    if jsonl_dir:
+        os.makedirs(jsonl_dir, exist_ok=True)
+    if not os.path.exists(brain_db.DB_PATH):
+        seed = os.path.join(ROOT, "examples", "seed_events.jsonl")
+        if os.path.exists(seed) and not os.path.exists(brain_db.JSONL_PATH):
+            shutil.copy(seed, brain_db.JSONL_PATH)
+        brain_db.init_db()
+    try:
+        if archive_db.stats()["chunks"] == 0:
+            archive_db.build(verbose=False)
+    except Exception as e:
+        print("归档构建跳过：%s" % e)
+
+
 def main():
+    ap = argparse.ArgumentParser(description="检索层评测：四组基线同台比较")
+    ap.add_argument("--min-hit5", type=float, default=0.0,
+                    help="hit@5 低于此比例则退出码 1（CI 回归门用，例如 0.75）")
+    ap.add_argument("--min-abstain", type=float, default=0.0,
+                    help="负例正确拒答率低于此比例则退出码 1")
+    ap.add_argument("--json", action="store_true", help="额外输出一行 JSON 摘要")
+    args = ap.parse_args()
+
     items = load_evalset()
+    ensure_dataset()
     k = 5
     retrievers = [
         ("grep", retrieve_grep),
@@ -239,15 +273,36 @@ def main():
 
     # 控制台摘要
     print("评测完成，用时 %.1fs，%d 题" % (time.time() - t0, len(items)))
+    summary = {}
     for name, _ in retrievers:
         r = results[name]
         n = r["n_pos"] or 1
         m = r["n_neg"] or 1
+        h1 = 100.0 * r["h1"] / n
+        h5 = 100.0 * r["h5"] / n
+        mrr = r["mrr"] / n
+        ab = 100.0 * r["neg_ok"] / m
+        summary[name] = {"hit@1": round(h1, 1), "hit@5": round(h5, 1),
+                         "mrr": round(mrr, 3), "abstain": round(ab, 1)}
         print("  %-7s hit@1 %5.1f%%  hit@5 %5.1f%%  MRR %.3f  负例 %.1f%%"
-              % (name, 100.0 * r["h1"] / n, 100.0 * r["h5"] / n, r["mrr"] / n,
-                 100.0 * r["neg_ok"] / m))
+              % (name, h1, h5, mrr, ab))
     print("报告：%s" % REPORT)
+
+    if args.json:
+        print(json.dumps({"n": len(items), "summary": summary}, ensure_ascii=False))
+
+    # 回归门：指标跌了就让 CI 红，而不是等人去翻报告
+    hybrid = summary.get("hybrid", {})
+    failed = []
+    if args.min_hit5 and hybrid.get("hit@5", 0) < args.min_hit5 * 100:
+        failed.append("hit@5 %.1f%% < 门槛 %.1f%%" % (hybrid.get("hit@5", 0), args.min_hit5 * 100))
+    if args.min_abstain and hybrid.get("abstain", 0) < args.min_abstain * 100:
+        failed.append("负例拒答 %.1f%% < 门槛 %.1f%%" % (hybrid.get("abstain", 0), args.min_abstain * 100))
+    if failed:
+        print("回归门未通过：" + "；".join(failed))
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
