@@ -39,7 +39,7 @@ def main():
     print("[3/5] 统计")
     st = store.stats()
     print("  事件 %d 条，向量覆盖 %d，归档 %d 块"
-          % (st["total"], st["with_vector"], archive.stats()["chunks"] if True else 0))
+          % (st["total"], st["with_vector"], archive.stats()["chunks"]))
     assert st["total"] > 0, "种子事件未入库"
     assert st["with_vector"] == st["total"], "有事件缺向量"
 

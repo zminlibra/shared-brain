@@ -21,8 +21,8 @@ dist/
 .idea/
 .DS_Store
 
-# 体检产物
+# 浣撴浜х墿
 *health_report.md
 *health_history.jsonl
-体检报告.md
-体检记录.jsonl
+浣撴鎶ュ憡.md
+浣撴璁板綍.jsonl
