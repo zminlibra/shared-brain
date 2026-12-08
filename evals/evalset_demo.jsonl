@@ -1,15 +1,54 @@
-# 演示用评测集：针对 examples/demo_corpus 的虚构语料，只为证明评测流程能跑通。
-# 换成自己的评测集：同格式写一份，把 gold 指到你自己语料的事件 id 与节标题即可。
-# 格式：{"id","type","q","gold":{"event_ids":[...],"sections":[...]}}
-{"id":"d01","type":"fact","q":"复合果蔬汁的护色用的是哪种天然方案","gold":{"event_ids":[2],"sections":["二、项目全景"]}}
-{"id":"d02","type":"fact","q":"野樱莓和梨汁的配比定成多少","gold":{"event_ids":[6],"sections":["二、项目全景"]}}
-{"id":"d03","type":"fact","q":"双乙酰过表达做到什么程度了","gold":{"event_ids":[4],"sections":["二、项目全景"]}}
-{"id":"d04","type":"semantic","q":"为什么不在 SpCas9 上继续耗时间","gold":{"event_ids":[5],"sections":["二、项目全景"]}}
-{"id":"d05","type":"semantic","q":"配置写到错的地方会有什么后果","gold":{"event_ids":[3],"sections":["四、踩过的坑"]}}
-{"id":"d06","type":"semantic","q":"什么时候该编译交接文档","gold":{"event_ids":[1],"sections":["三、记忆同步机制"]}}
-{"id":"d07","type":"crosslayer","q":"张三在语言和输出风格上有什么要求","gold":{"event_ids":[],"sections":["偏好"]}}
-{"id":"d08","type":"crosslayer","q":"张三的电脑是什么配置","gold":{"event_ids":[],"sections":["硬件环境"]}}
-{"id":"n01","type":"negative","q":"离心机的型号是什么","gold":{}}
-{"id":"n02","type":"negative","q":"免疫组化用了什么抗体","gold":{}}
-{"id":"n03","type":"negative","q":"办公室门牌号是多少","gold":{}}
+# 演示评测集：50 题，针对 examples/demo_corpus 的虚构语料。
+# 任何人 clone 下来跑 `python evals/run_eval.py` 都能复现 README 里那张表。
+# 判分只看检索层返回：top-k 里出现任一 gold event_id，或任一归档 section 包含任一 gold 关键字。
+# 换成自己的：同格式写一份，SB_EVALSET=/path/to/your.jsonl
+{"id":"f01","type":"fact","q":"护色用的维生素C主力是哪一种果汁","gold":{"event_ids":[3],"sections":["二、项目全景"]}}
+{"id":"f02","type":"fact","q":"野樱莓原汁和梨汁的主配比是多少","gold":{"event_ids":[6],"sections":["二、项目全景"]}}
+{"id":"f03","type":"fact","q":"杀菌的温度和时间定成多少","gold":{"event_ids":[9],"sections":["二、项目全景"]}}
+{"id":"f04","type":"fact","q":"pH 控制在什么区间","gold":{"event_ids":[15],"sections":["二、项目全景"]}}
+{"id":"f05","type":"fact","q":"过表达菌株的转录水平上调了多少倍","gold":{"event_ids":[24],"sections":["二、项目全景"]}}
+{"id":"f06","type":"fact","q":"敲除走的是哪两条路线","gold":{"event_ids":[27],"sections":["二、项目全景"]}}
+{"id":"f07","type":"fact","q":"内源 CRISPR 系统的 PAM 是什么","gold":{"event_ids":[32],"sections":["二、项目全景"]}}
+{"id":"f08","type":"fact","q":"同源重组用的同源臂多长","gold":{"event_ids":[30],"sections":["二、项目全景"]}}
+{"id":"f09","type":"fact","q":"过表达载体最后用了什么抗性","gold":{"event_ids":[21],"sections":["二、项目全景"]}}
+{"id":"f10","type":"fact","q":"体检脚本查哪些项目","gold":{"event_ids":[52],"sections":["三、记忆同步机制"]}}
+{"id":"f11","type":"fact","q":"归档每块的正文上限是多少字","gold":{"event_ids":[50],"sections":["三、记忆同步机制"]}}
+{"id":"f12","type":"fact","q":"两路检索结果用什么方法融合排序","gold":{"event_ids":[49],"sections":["三、记忆同步机制"]}}
+{"id":"f13","type":"fact","q":"重排用了哪几项加权信号","gold":{"event_ids":[61],"sections":["三、记忆同步机制"]}}
+{"id":"f14","type":"fact","q":"评测集分哪四类题","gold":{"event_ids":[59],"sections":["三、记忆同步机制"]}}
+{"id":"f15","type":"fact","q":"课程材料一共做了几讲","gold":{"event_ids":[39],"sections":["二、项目全景"]}}
+{"id":"s01","type":"semantic","q":"为什么刺梨汁不能在酶解前加进去","gold":{"event_ids":[4],"sections":["二、项目全景"]}}
+{"id":"s02","type":"semantic","q":"为什么不再折腾 SpCas9 了","gold":{"event_ids":[29],"sections":["二、项目全景"]}}
+{"id":"s03","type":"semantic","q":"嵌入模型不可用时还能不能写事件","gold":{"event_ids":[54],"sections":["四、踩过的坑"]}}
+{"id":"s04","type":"semantic","q":"为什么非要把长文档切碎了再入库","gold":{"event_ids":[50,51],"sections":["三、记忆同步机制"]}}
+{"id":"s05","type":"semantic","q":"补向量算不算违反只追加纪律","gold":{"event_ids":[57],"sections":["三、记忆同步机制"]}}
+{"id":"s06","type":"semantic","q":"为什么把命中判定改严了","gold":{"event_ids":[58],"sections":["四、踩过的坑"]}}
+{"id":"s07","type":"semantic","q":"伪相关反馈为什么最后关掉了","gold":{"event_ids":[60],"sections":["四、踩过的坑"]}}
+{"id":"s08","type":"semantic","q":"把署名填错了该怎么处理","gold":{"event_ids":[31,84],"sections":["三、记忆同步机制"]}}
+{"id":"s09","type":"semantic","q":"监督者在统计里怎么和参与方区分","gold":{"event_ids":[78],"sections":["三、记忆同步机制"]}}
+{"id":"s10","type":"semantic","q":"为什么不能把所有项目文档都灌进归档","gold":{"event_ids":[82],"sections":["四、踩过的坑"]}}
+{"id":"s11","type":"semantic","q":"现在脱敏到底掩哪些内容","gold":{"event_ids":[67,68],"sections":["四、踩过的坑"]}}
+{"id":"s12","type":"semantic","q":"归档重建为什么改成增量方式","gold":{"event_ids":[71],"sections":["三、记忆同步机制"]}}
+{"id":"s13","type":"semantic","q":"怎么判断一个客户端真的接进来了","gold":{"event_ids":[47,48],"sections":["四、踩过的坑"]}}
+{"id":"s14","type":"semantic","q":"参考文献为什么必须回库核对","gold":{"event_ids":[86],"sections":["四、踩过的坑"]}}
+{"id":"s15","type":"semantic","q":"结果不理想的数据要不要写进论文","gold":{"event_ids":[85],"sections":["二、项目全景"]}}
+{"id":"c01","type":"crosslayer","q":"张三在语言和输出风格上有什么要求","gold":{"event_ids":[],"sections":["偏好"]}}
+{"id":"c02","type":"crosslayer","q":"张三的电脑是什么配置","gold":{"event_ids":[],"sections":["硬件环境"]}}
+{"id":"c03","type":"crosslayer","q":"张三平时的作息和工作习惯","gold":{"event_ids":[],"sections":["工作习惯"]}}
+{"id":"c04","type":"crosslayer","q":"张三在哪个校区全职上班","gold":{"event_ids":[],"sections":["身份","一、用户画像"]}}
+{"id":"c05","type":"crosslayer","q":"什么情况下该编译交接文档","gold":{"event_ids":[],"sections":["三、记忆同步机制"]}}
+{"id":"c06","type":"crosslayer","q":"配置写到错的地方会有什么后果","gold":{"event_ids":[],"sections":["四、踩过的坑"]}}
+{"id":"c07","type":"crosslayer","q":"境外资源下载慢的时候怎么处理","gold":{"event_ids":[],"sections":["四、踩过的坑"]}}
+{"id":"c08","type":"crosslayer","q":"Windows 上装 PyTorch 踩过什么坑","gold":{"event_ids":[],"sections":["四、踩过的坑"]}}
+{"id":"c09","type":"crosslayer","q":"目前还剩下哪些没做完的事","gold":{"event_ids":[],"sections":["五、遗留待办"]}}
+{"id":"c10","type":"crosslayer","q":"对外署名该用什么职称","gold":{"event_ids":[],"sections":["身份","一、用户画像"]}}
+{"id":"n01","type":"negative","q":"实验室离心机的型号是什么","gold":{}}
+{"id":"n02","type":"negative","q":"免疫组化用的什么抗体","gold":{}}
+{"id":"n03","type":"negative","q":"张三的办公室门牌号是多少","gold":{}}
 {"id":"n04","type":"negative","q":"上个月的差旅报销下来了吗","gold":{}}
+{"id":"n05","type":"negative","q":"冻干机的保修期到哪天","gold":{}}
+{"id":"n06","type":"negative","q":"那两个研究生分别叫什么名字","gold":{}}
+{"id":"n07","type":"negative","q":"会议定在几号开","gold":{}}
+{"id":"n08","type":"negative","q":"试剂采购单号是多少","gold":{}}
+{"id":"n09","type":"negative","q":"论文投的那本期刊影响因子多少","gold":{}}
+{"id":"n10","type":"negative","q":"同行评审专家是哪几位","gold":{}}

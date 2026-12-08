@@ -35,7 +35,7 @@ DEMO_CORPUS = os.path.join(REPO_DIR, "examples", "demo_corpus")
 
 # 参与者与监督者：默认值配合自带 demo 语料，保证 clone 下来即跑。
 # 换成自己的：SB_PARTICIPANTS="张三,助手A,助手B" SB_SUPERVISOR="监督者"
-PARTICIPANTS = [x.strip() for x in _env("SB_PARTICIPANTS", "张三,助手").split(",") if x.strip()]
+PARTICIPANTS = [x.strip() for x in _env("SB_PARTICIPANTS", "张三,助手A,助手B,助手C").split(",") if x.strip()]
 SUPERVISOR = [x.strip() for x in _env("SB_SUPERVISOR", "").split(",") if x.strip()]
 AUTHORS = PARTICIPANTS + [x for x in SUPERVISOR if x not in PARTICIPANTS]
 
