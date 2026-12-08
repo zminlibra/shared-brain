@@ -74,7 +74,14 @@ python evals/run_eval.py
 python evals/run_eval.py --min-hit5 0.75 --min-abstain 0.75
 ```
 
-No configuration needed for the smoke test. First run downloads the embedding model (~90 MB); set `SB_EMBED_DIR` to use a local copy instead.
+No configuration needed for the smoke test. The first run downloads the embedding model (~90 MB).
+
+**Network-restricted environments** (mainland China, corporate proxies): HuggingFace is often unreachable and the download will *hang* rather than fail fast. Either set a mirror or point at a local copy:
+
+```bash
+export HF_ENDPOINT=https://hf-mirror.com      # mirror
+export SB_EMBED_DIR=/path/to/bge-small-zh-v1.5  # or a pre-downloaded copy
+```
 
 ### Wiring it into an MCP client
 

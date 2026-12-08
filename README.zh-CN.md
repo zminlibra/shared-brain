@@ -71,7 +71,14 @@ python tests/smoke.py
 python evals/run_eval.py
 ```
 
-冒烟测试不需要任何配置；首次跑会下载嵌入模型（约 90 MB），想用本地模型就设 `SB_EMBED_DIR`。
+冒烟测试不需要任何配置；首次跑会下载嵌入模型（约 90 MB）。
+
+**网络受限的环境**（国内直连、公司代理）：HuggingFace 往往连不上，而且下载是**卡住**而不是快速报错。给个镜像或者指向本地副本：
+
+```bash
+export HF_ENDPOINT=https://hf-mirror.com         # 走镜像
+export SB_EMBED_DIR=/path/to/bge-small-zh-v1.5   # 或预先下好的本地副本
+```
 
 ### 接入到 MCP 客户端
 

@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import threading
 from datetime import date, datetime
 
@@ -75,7 +76,17 @@ def get_model():
                     os.environ.setdefault("HF_HUB_OFFLINE", "1")
                     os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
                 from sentence_transformers import SentenceTransformer
-                _model = SentenceTransformer(src, device="cpu")
+                try:
+                    _model = SentenceTransformer(src, device="cpu")
+                except Exception as e:
+                    raise RuntimeError(
+                        "嵌入模型加载失败：%s\n"
+                        "模型来源：%s\n"
+                        "任选一种解决：\n"
+                        "  1) 网络受限时用镜像：export HF_ENDPOINT=https://hf-mirror.com\n"
+                        "  2) 用本地已下载的模型：export SB_EMBED_DIR=/path/to/bge-small-zh-v1.5\n"
+                        "  3) 先手动下载：huggingface-cli download %s"
+                        % (e, src, BGE_MODEL)) from e
     return _model
 
 
@@ -105,7 +116,7 @@ def init_db():
     conn.close()
     if n == 0:
         return ingest_jsonl()  # 首次启动：把现有 JSONL 全部灌入
-    return {"inserted": 0, "skipped": 0, "rejected": 0, "invalid": 0}
+    return {"inserted": 0, "skipped": 0, "rejected": 0, "invalid": 0, "errors": 0}
 
 
 def dup_key_of(ev):
@@ -225,12 +236,12 @@ def ingest_jsonl():
     计数语义分开（DSH 2026-12-08 报）：inserted=新入库 / skipped=已存在 /
     rejected=校验拒收 / invalid=JSON 坏了。任何单行异常都不能中断整轮。"""
     conn = connect()
-    inserted = skipped = rejected = invalid = 0
+    inserted = skipped = rejected = invalid = errors = 0
     if not os.path.exists(JSONL_PATH):
         conn.close()
-        return {"inserted": 0, "skipped": 0, "rejected": 0, "invalid": 0}
+        return {"inserted": 0, "skipped": 0, "rejected": 0, "invalid": 0, "errors": 0}
     with io.open(JSONL_PATH, encoding="utf-8") as f:
-        for raw in f:
+        for lineno, raw in enumerate(f, 1):
             raw = raw.strip()
             if not raw or raw.startswith("#"):
                 continue
@@ -257,8 +268,14 @@ def ingest_jsonl():
                     continue
                 vec = embed_docs([ev["topic"] + " " + ev["content"]])[0]
                 ok, res, _ = insert_event(conn, ev, vec=vec, from_jsonl=1)
-            except Exception:
-                rejected += 1  # 单行报错不能拖垓整轮
+            except Exception as e:
+                # 单行异常不能拖垮整轮，但也绝不能和“校验拒收”共用一个计数器：
+                # 嵌入模型不可用会让每一行都走到这里，对外表现为“全部被拒”，
+                # 用户看到的数字是对的、原因是错的（公开后第一次陌生环境验证就这么踩的）。
+                errors += 1
+                if errors <= 3:
+                    print("[ingest] 第 %d 行处理异常：%s: %s"
+                          % (lineno, type(e).__name__, e), file=sys.stderr)
                 continue
             if not ok:
                 rejected += 1
@@ -267,7 +284,8 @@ def ingest_jsonl():
             else:
                 inserted += 1
     conn.close()
-    return {"inserted": inserted, "skipped": skipped, "rejected": rejected, "invalid": invalid}
+    return {"inserted": inserted, "skipped": skipped, "rejected": rejected,
+            "invalid": invalid, "errors": errors}
 
 
 # ---------- 检索 ----------

@@ -164,7 +164,12 @@ def ensure_dataset():
         seed = os.path.join(ROOT, "examples", "seed_events.jsonl")
         if os.path.exists(seed) and not os.path.exists(brain_db.JSONL_PATH):
             shutil.copy(seed, brain_db.JSONL_PATH)
-        brain_db.init_db()
+        report = brain_db.init_db()
+        if report.get("errors"):
+            raise RuntimeError(
+                "初始化时有 %d 条事件处理失败，多半是嵌入模型不可用。\n"
+                "先解决模型问题再跑评测——否则会得到一份全 0 的指标，比报错更难诊断。\n"
+                "见 README 里 networking-restricted 一节。" % report["errors"])
     try:
         if archive_db.stats()["chunks"] == 0:
             archive_db.build(verbose=False)
