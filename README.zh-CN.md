@@ -168,6 +168,10 @@ python evals/run_eval.py
 
 ---
 
+## 完整技术报告
+
+设计与实测细节见 [`docs/technical-report.md`](docs/technical-report.md)：十余条决策的取舍理由（每条附被否掉的替代方案）、检索实现与参数来历、十四条事故复盘（技术类照实写、协作类脱敏）、八条已知局限。
+
 ## 目录
 
 ```
