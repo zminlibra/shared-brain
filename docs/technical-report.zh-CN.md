@@ -2,6 +2,8 @@
 
 版本 0.1.0 · 2026-12
 
+**中文**（英文版翻译中 · English translation in progress）
+
 ---
 
 ## 摘要

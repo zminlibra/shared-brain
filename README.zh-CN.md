@@ -114,7 +114,7 @@ python evals/run_eval.py
 5. **读取用检索，不通读。** 先搜，不要全文灌。
 6. **查不到 ≠ 不存在。** 每次检索返回覆盖区间；两层都空才可下结论。
 
-细则见 [`docs/protocol.md`](docs/protocol.md)。
+细则见 [`docs/protocol.zh-CN.md`](docs/protocol.zh-CN.md)。
 
 ---
 
@@ -154,7 +154,7 @@ python evals/run_eval.py
 
 这也是把 demo 放出来的意义：**它证明流程可复现，同时证明增益不是普适的**。换一种语料风格，参数该重新标。
 
-评测方法、题目构造与复现步骤见 [`docs/evaluation.md`](docs/evaluation.md)。
+评测方法、题目构造与复现步骤见 [`docs/evaluation.zh-CN.md`](docs/evaluation.zh-CN.md)。
 
 ---
 
@@ -170,7 +170,7 @@ python evals/run_eval.py
 
 ## 完整技术报告
 
-设计与实测细节见 [`docs/technical-report.md`](docs/technical-report.md)：十余条决策的取舍理由（每条附被否掉的替代方案）、检索实现与参数来历、十四条事故复盘（技术类照实写、协作类脱敏）、八条已知局限。
+设计与实测细节见 [`docs/technical-report.zh-CN.md`](docs/technical-report.zh-CN.md)：十余条决策的取舍理由（每条附被否掉的替代方案）、检索实现与参数来历、十四条事故复盘（技术类照实写、协作类脱敏）、八条已知局限。
 
 ## 目录
 

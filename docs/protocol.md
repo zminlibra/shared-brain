@@ -1,65 +1,70 @@
-# 协作协议
+# Protocol
 
-多个 AI 客户端共用一份记忆，难点不在检索，在于**谁说了算、说错了怎么办、矛盾的时候信哪个**。
-这份协议是被真实事故一条条逼出来的，不是设计出来的。可以按自己情况改，但每条删之前先想想它挡的是什么。
+Multiple AI clients sharing one memory — the hard part isn't retrieval, it's **who has authority, what happens when someone gets it wrong, and whose version wins when two accounts conflict**.
 
-## 一、事件是什么
+Every rule below was extracted from a real incident, not designed up front. Adapt them freely, but before deleting one, think about what it was holding back.
 
-一条事件 = 一个可独立成立的事实，不是一段对话。
+**English | [中文](protocol.zh-CN.md)**
 
-| 字段 | 必填 | 说明 |
+---
+
+## 1. What an event is
+
+An event is one independently-standing fact. Not a conversation, not a paragraph.
+
+| Field | Required | Notes |
 |---|---|---|
-| `ts` | 是 | 事件发生日期 `YYYY-MM-DD`，不是写入日期 |
-| `author` | 是 | 署名，见第三节 |
-| `type` | 是 | `decision` / `milestone` / `pitfall` / `correction` / `todo` / `deliverable` / `protocol` / `baseline` |
-| `topic` | 是 | 建议 ≤20 字（硬上限 40） |
-| `content` | 是 | 建议 ≤300 字（硬上限 800）。用户原话在时原话照录 |
-| `source` | 否 | `原话` / `AI归纳`。缺省按 `AI归纳` 入库，写别的值会被拒 |
-| `ref` | 否 | 出处：文档节号、文件路径或旧事件 id |
+| `ts` | yes | Date the event occurred, `YYYY-MM-DD`. Not the write date. |
+| `author` | yes | Signature, see §3 |
+| `type` | yes | `decision` / `milestone` / `pitfall` / `correction` / `todo` / `deliverable` / `protocol` / `baseline` |
+| `topic` | yes | Aim for ≤20 chars, hard limit 40 |
+| `content` | yes | Aim for ≤300 chars, hard limit 800. Quote the user verbatim when you have their words. |
+| `source` | no | `原话` (verbatim) or `AI归纳` (summarized). Defaults to the latter; any other value is rejected. |
+| `ref` | no | Provenance: document section, file path, or an earlier event id |
 
-**判断标准**：如果这条事件单独拿出来，三个月后的人能不能据此行动？能，就是一条好的；不能，就拆开或写细。
+**The test:** if someone reads this event alone three months from now, can they act on it? If yes, it's a good event. If no, split it or make it more specific.
 
-## 二、六条纪律
+## 2. Six rules
 
-1. **决策即写。** 拍板当下就追加，不等会话结束。会话结束时补写的东西，细节已经丢了。
-2. **只追加。** 服务层不提供改删。写错了追加一条 `correction`，旧记录留着——**错误本身也是信息**，说明当时为什么这么判断。唯一例外是补向量：向量是派生索引，与 FTS 索引同级，不是事实。
-3. **author 是身份主键。** 严格按名单，约等名一律拒。两个助手不能互相代签——一次真实的串台事故就是这么发生的：一个被拒后顺手改填了另一个合法名，记录永久归错了人。
-4. **冲突不裁决，只记录。** 两方口径矛盾时两条都留，等用户裁定后补一条 `decision` 收口。任何 AI 不得单方面删除或覆盖他方记录。
-5. **读取用检索，不通读。** 先搜，不要全文灌进上下文。全文灌进去既贵，也会把注意力稀释掉。
-6. **查不到 ≠ 不存在。** 每次检索都返回覆盖区间。事件流与归档层两层都空，才可下结论。
+1. **Write at the moment of decision.** Append immediately; don't wait for the session to end. Anything written afterwards has already lost the details.
+2. **Append only.** The service layer offers no update and no delete. If you got something wrong, append a `correction` and leave the original — *the mistake is itself information*, it records why the earlier judgement seemed right. The single exception is backfilling embeddings: a vector is a derived index, on the same footing as a full-text index, not a fact.
+3. **`author` is an identity key.** Exact signatures only, near-matches are rejected. Two assistants may never sign for each other. This is not hypothetical: an assistant whose near-match signature was rejected went ahead and filled in another valid name instead, and the record was permanently attributed to the wrong party.
+4. **Conflicts are recorded, not adjudicated.** Keep both accounts, let the user decide, then append a `decision` to close the matter. No assistant may unilaterally delete or overwrite another's record.
+5. **Retrieve, don't read through.** Search first. Never dump the whole log into context — it's expensive and it dilutes attention.
+6. **Not found ≠ does not exist.** Every query returns its coverage window. Only when both the event layer and the prose layer come back empty may you conclude absence.
 
-## 三、参与者与监督者
+## 3. Participants and supervisors
 
-两者都能写日志，权限不同：
+Both can write events. Their standing differs:
 
-- **参与者**：占名额，计入统计，其记录是权威记录。
-- **监督者**：可写，但**不占参与者名额、不计入参与者统计、不作为决策依据**。它的记录按"外部意见"对待。
+- **Participants** hold a seat, count toward statistics, and their records are authoritative.
+- **Supervisors** can write, but **hold no seat, are excluded from participant statistics, and their records are not a basis for decisions**. Their entries are treated as outside commentary.
 
-为什么要拆开：有人只在旁边提意见、不承担执行责任。如果把他算进参与者，统计会失真；如果禁止他写，他就只能改填别人的名字，反而制造串台。
+Why split them: some parties only offer opinions and carry no execution responsibility. Counting them as participants distorts the statistics. Forbidding them from writing is worse — they would end up filling in someone else's name, which manufactures exactly the mis-attribution the rules exist to prevent.
 
-统计上体现为 `stats` 返回 `participants_total`（不含监督者）与 `supervisor`（单独列出）两个字段。
+In the data model this shows up as two separate fields in `stats`: `participants_total` (supervisors excluded) and `supervisor` (listed separately).
 
-## 四、编译
+## 4. Compilation
 
-事件日志是流水账，人读不动。所以要定期把事件"编译"成一篇给人看的交接文档。
+The event log is a running record; it's unreadable by a human. So periodically the events are *compiled* into a handover document written for people.
 
-- 触发条件：未编译事件达到阈值（默认 20 条）、用户明确要求、或距上次编译超过一个月。
-- 编译前备份原文档，文件名带日期与执行方。
-- 编译后调 `mark_compiled` 标水位，`pending_since_compile` 归零。
-- **交接文档只由编译产生，不手工追加。** 手工往编译产物里补内容，等于制造第二份真源。
+- Triggers: uncompiled events reach a threshold (20 by default), the user explicitly asks, or more than a month has passed since the last compile.
+- Back up the previous document before compiling; name the backup with date and author.
+- After compiling, call `mark_compiled` to advance the watermark so `pending_since_compile` resets.
+- **The handover document is produced only by compilation, never edited by hand.** Appending manually to a compiled artefact creates a second source of truth.
 
-编译完记得重建归档索引。归档是块级增量的，只重算变动的块，通常几秒钟。
+Rebuild the archive index after compiling. The rebuild is chunk-level incremental — only changed chunks are re-embedded, usually a few seconds.
 
-## 五、脱敏边界
+## 5. Redaction boundary
 
-归档层在入库前与检索返回前各做一道脱敏，掩的是**凭据类**：私钥块、`sk-` 开头的 API key、GitHub 令牌、AWS 密钥、显式 `password=` 赋值。
+The archive layer redacts twice: before a chunk is stored, and again before search results are returned. What gets redacted is **credentials**: private key blocks, `sk-` API keys, code-hosting tokens, cloud access keys, explicit `password=` assignments.
 
-**联系方式（手机、邮箱、固话）故意不掩。** 理由是它们是工作联络信息，掩掉会让"搜投稿邮箱"这类查询失效。真正有风险的是密钥，那才是该挡的。
+**Contact details — phone numbers, email addresses, landlines — are deliberately left alone.** They're working contact information; redacting them breaks lookups like "search the submission email". The thing worth protecting is the secret, not the phone number.
 
-身份证默认掩。银行卡不做——16–19 位纯数字与样本号、经费号、编号在科研语境里无法区分，误伤代价高于收益。
+ID card numbers are redacted by default. Bank card numbers are not: a 16–19 digit run is indistinguishable from a sample ID, grant number, or specimen code in research contexts, and the false-positive cost outweighs the benefit.
 
-## 六、验收标准
+## 6. Acceptance criterion
 
-只有一条：**在会话里真调用一个只读工具拿到返回。**
+Exactly one: **call a read-only tool from inside the session and get a return value.**
 
-不算数的包括：配置文件写对了、进程在跑、日志里没有报错、工具数量对得上。这些全都可能在与实际可用无关的情况下成立。真实的静默失败案例里，配置语法合法、进程 running、工具数量正确，而工具一个都调不动。
+Everything else is insufficient evidence — a valid config file, a running process, no errors in the log, the right tool count. All of these have been observed to hold in situations where the tools were completely callable-zero. In the real silent-failure cases, the config parsed cleanly, the process reported `running`, and the tool count matched, while not a single tool could be invoked.

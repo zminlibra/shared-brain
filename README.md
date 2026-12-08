@@ -170,7 +170,7 @@ Method, question design and reproduction steps: [`docs/evaluation.md`](docs/eval
 
 ## Full technical report
 
-Design rationale and measurements: [`docs/technical-report.md`](docs/technical-report.md) (Chinese). Covers the trade-offs behind each decision including the alternatives that were rejected, retrieval implementation and where the parameters come from, fourteen post-mortems, and eight open limitations.
+Design rationale and measurements: [`docs/technical-report.zh-CN.md`](docs/technical-report.zh-CN.md) (Chinese; English translation pending). Covers the trade-offs behind each decision including the alternatives that were rejected, retrieval implementation and where the parameters come from, fourteen post-mortems, and eight open limitations.
 
 ## Layout
 
@@ -183,7 +183,7 @@ shared_brain/
   health.py    Deterministic health checks; no model calls
 evals/         Evaluation script and question sets
 examples/      Synthetic corpus and seed events
-docs/          Architecture notes, protocol, evaluation method (currently in Chinese)
+docs/          Protocol, evaluation method, technical report (EN + 中文)
 tests/         Smoke test
 ```
 

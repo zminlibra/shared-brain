@@ -1,76 +1,80 @@
-# 评测方法
+# Evaluation method
 
-检索系统最容易自欺：感觉挺好用，换个说法就找不到，而且你没法证明。
+Retrieval systems are easy to fool yourself about. It feels fine, then someone rephrases the question and it's gone — and you have no way to prove which.
 
-这套评测的目的只有三个：**能复现、能对比、能证伪**。
+This evaluation exists for three reasons only: **reproducible, comparable, falsifiable.**
 
-## 一、为什么不用 LLM 当裁判
+**English | [中文](evaluation.zh-CN.md)**
 
-让模型读检索结果、判断"有没有找到"，看起来省事，但代价是：
+---
 
-- 判分不可复现，同一批题跑两次结论可能不同；
-- 模型的偏好会偷偷迁就实现（尤其是你自己写的实现）；
-- 一旦指标不好，你分不清是检索差还是裁判差。
+## 1. Why not use an LLM as judge
 
-所以这里只用**一个有客观答案的东西**：gold 出处。每道题标好正确信息在哪个事件 id 或哪一节，检索结果里出现它就算命中，不出现就算没命中。判分是确定性的。
+Having a model read the results and decide whether the answer was found looks convenient, and costs you three things:
 
-## 二、题目怎么构造
+- Scoring isn't reproducible — two runs on the same set can disagree.
+- The judge's preferences quietly favour your implementation.
+- When metrics are bad, you can't tell whether retrieval is weak or the judge is.
 
-四类，各测一种能力：
+So this harness uses only **something with an objective answer**: the gold provenance. Every question is annotated with the event id or document section that holds the correct information. If it appears in the result set, that's a hit; if not, it isn't. Scoring is deterministic.
 
-| 类型 | 测什么 | 例子 |
+## 2. How questions are designed
+
+Four types, each probing a different capability:
+
+| Type | What it measures | Example |
 |---|---|---|
-| `fact` | 精确事实能不能捞出来 | "归档层一共有多少块" |
-| `semantic` | 换个说法还认不认得 | "嵌入模型挂了还能不能写事件" |
-| `crosslayer` | 只存在于归档层的历史能不能查到 | "达芬奇免费版能不能用外部脚本" |
-| `negative` | 库里没有的东西敢不敢说没有 | "实验室离心机的型号是什么" |
+| `fact` | Can a precise fact be retrieved | "How many chunks does the archive have" |
+| `semantic` | Does it still recognise a rephrasing | "Do writes survive an embedding failure" |
+| `crosslayer` | Can history that only exists in the prose layer be found | "Does the free tier support external scripting" |
+| `negative` | Does it dare say "not present" | "What model is the lab centrifuge" |
 
-**构造纪律：**
+**Two construction rules:**
 
-- gold 必须对着原文核对，不能用检索结果反推。用检索结果定 gold，等于让被测系统自己出卷子。
-- 负例要选"主题相邻但事实不存在"的，而不是随便挑个无关话题。抠掉硬骨头只剩送分题，指标就没意义了。
-- 题目分散到各个时间段与主题上。全挑自己熟的那几节，指标会虚高。
+- Gold must be verified against the source text — never reverse-engineered from retrieval output. Deriving gold from results is letting the system under test write its own exam.
+- Negatives must be *topically adjacent but factually absent*, not unrelated trivia. Strip out the hard cases and you're left with free points; the metric stops meaning anything.
+- Spread questions across time periods and topics. Picking only the sections you know well inflates the score.
 
-## 三、四组基线
+## 3. Four baselines
 
-同一个评测集、同一套判分，跑四组：
+Same question set, same scorer, four retrievers:
 
-1. **grep** —— 人工做法：在库里按子串找。这是下限。
-2. **纯 FTS** —— 只用关键词路。
-3. **纯向量** —— 只用语义路。
-4. **混合** —— 关键词 + 向量 RRF 融合，可选启发式重排。
+1. **grep** — the manual approach: substring search over the store. This is the floor.
+2. **FTS only** — keyword path only.
+3. **Vector only** — semantic path only.
+4. **Hybrid** — keyword + vector fused with RRF, optionally reranked.
 
-对照的意义不在于谁第一，而在于**证明每一路都有存在价值**。如果混合不比其中任何一路好，那这套复杂度就是白加的。
+The point of the comparison isn't which wins. It's **proving each path earns its keep**. If the hybrid isn't better than every single path, the added complexity is pure cost.
 
-## 四、指标怎么读
+## 4. Reading the metrics
 
-- `hit@1`：正确答案排在第一位的比例。用户最常只看第一条，这个最重要。
-- `hit@5`：前五条里有正确答案的比例。衡量"候选池够不够"。
-- `MRR`：正确答案平均排在第几位（倒数均值）。粗略的排序质量。
-- 负例正确拒答：库里确实没有时，系统说"没命中"的比例。
+- `hit@1` — share of questions where the correct answer ranks first. Users usually read only the first result, so this matters most.
+- `hit@5` — share where it's in the top five. Measures whether the candidate pool is deep enough.
+- `MRR` — mean reciprocal rank of the correct answer. Coarse ordering quality.
+- **Correct abstention** — share of negative questions where the system says "no strong match" when the store genuinely lacks the fact.
 
-**hit@5 高但 hit@1 低 = 召回到了但排错了**，该做重排，不该加召回手段。
-**hit@5 也低 = 候选池不够**，才轮到扩召回。
+**High hit@5 with low hit@1 means retrieved but ranked wrong** — that calls for reranking, not more recall.
+**Low hit@5 means the candidate pool is too shallow** — only then is recall expansion the right move.
 
-这个区分很关键。反过来做（先加召回）只会把噪声一起放大，负例误报会恶化。
+That distinction matters a lot. Doing it the other way round (adding recall first) amplifies noise, and abstention gets worse.
 
-## 五、复现
+## 5. Reproducing
 
 ```bash
-python evals/run_eval.py                      # 默认用自带示例语料
-SB_EVALSET=/path/to/your.jsonl python evals/run_eval.py   # 换成自己的题
+python evals/run_eval.py                                  # bundled example corpus
+SB_EVALSET=/path/to/your.jsonl python evals/run_eval.py   # your own questions
 ```
 
-结果打印到终端，同时写 `evals/eval_report.md`（含逐题明细与未通过清单）。
+Results print to the terminal and are written to `evals/eval_report.md`, including per-question detail and the list of failures.
 
-## 六、两个实测结论
+## 6. Two measured findings
 
-**一是 PRF 是负结果。** 伪相关反馈（用首轮 top3 抽词扩写查询）这个经典手段，在这里正例零提升、负例拒答从 83% 掉到 50%。机理是它把查询向量往语料方向拉，无关查询也被拉得像相关。教训：**召回已足够时，再加召回只会放大误报。**
+**PRF is a negative result.** Pseudo-relevance feedback — taking the top 3 from a first pass, extracting terms, and expanding the query — produced zero gain on positives here, while correct abstention fell from 83% to 50%. The mechanism is straightforward: it pulls the query vector toward the corpus, so unrelated queries also start to look related. Lesson: **once recall is sufficient, adding more recall only amplifies false positives.**
 
-**二是重排是廉价收益。** 不依赖任何模型，只用 `0.55×余弦 + 0.30×查询词覆盖 + 0.15×标题命中` 重排候选，hit@1 提升 12 个点，负例拒答没有下降。标题权重更高，因为标题是人工提炼的短句，命中它比命中正文里的词更有信息量。
+**Reranking is cheap gain, but not universal.** Purely heuristic, no model involved — `0.55 × cosine + 0.30 × query-term coverage + 0.15 × title match` over a 3× candidate pool — lifted hit@1 by 12.2 points with no drop in abstention. On the bundled example corpus the same code gains 0. Title weight is higher than coverage for a reason: a title is a hand-distilled short phrase, so matching it carries more information than matching a word buried in body text.
 
-## 七、注意
+## 7. A note on sample size
 
-样本量决定可信度。22 道题时测出重排 +18.2 个点，扩到 51 道后收敛到 +12.2——小样本的虚高被削掉的正是那部分虚的。
+Sample size determines how much you can trust any of this. At 22 questions, reranking measured +18.2 points. Expanded to 51 questions, it settled at +12.2 — small-sample inflation being shaved off is exactly the part that was illusory.
 
-**做这个评测，最先被削掉的是你自己的信心。** 这是好事。
+**Running this evaluation, the first thing it shaves off is your own confidence.** That is the point.
