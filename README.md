@@ -1,34 +1,36 @@
 # shared-brain
 
-给多个 AI 客户端（不同厂商的 CLI、桌面应用、IDE 插件）共用的一套本地长期记忆层。
+A local long-term memory layer shared by multiple AI clients — different vendors' CLIs, desktop apps, IDE plugins.
 
-一个事实源，三层结构，只追加，可审审计。
+One source of truth. Three layers. Append-only. Auditable.
 
----
-
-## 为什么做这个
-
-如果你同时用好几个 AI 助手，一定遇到过这三件事：
-
-1. **每个助手都从零开始。** 你在 A 里说过的决定，B 不知道；C 昨天踩过的坑，今天 A 又踩一遍。
-2. **记忆越攒越多，然后检索不到。** 攒成几万字文档之后，要么全文丢进上下文（贵且稀释注意力），要么靠 grep（换个说法就找不到）。
-3. **写进记忆的东西没法回头查是谁改的。** 两个助手对同一件事说法矛盾，你不知道该信哪句。
-
-shared-brain 的思路是：**把"事实"和"散文"分开，把"记什么"和"怎么读"分开。**
-
-- 事实写成结构化事件，进只追加的事件日志，谁写的、什么时候、依据什么，全部留痕；
-- 长文档按语义切块进归档层，补上"成段论述"这类事件装不下的内容；
-- 检索时两层一起查，再用混合检索把人话翻译成命中结果。
+**English | [中文](README.zh-CN.md)**
 
 ---
 
-## 架构
+## Why this exists
+
+If you run more than one AI assistant, you have hit all three of these:
+
+1. **Every assistant starts from zero.** A decision you made in A is invisible to B. A pitfall C stepped on yesterday gets stepped on again today.
+2. **Memory accumulates until retrieval stops working.** Once it's tens of thousands of words, you either paste the whole thing into context (expensive, and it dilutes attention) or grep it (rephrase the question and it's gone).
+3. **What you wrote into memory can't be traced back.** Two assistants contradict each other and you don't know which sentence to trust.
+
+The idea here is simple: **separate facts from prose, and separate "what to remember" from "how to read it".**
+
+- Facts become structured events in an append-only log. Who wrote it, when, and on what basis — all of it traceable.
+- Long documents are chunked semantically into an archive layer, which covers the long-form reasoning that events can't hold.
+- Retrieval queries both layers at once and turns a plain-language question into ranked hits.
+
+---
+
+## Architecture
 
 ```
                 ┌──────────┬──────────┬──────────┐
-                │ 客户端 A │ 客户端 B │ 客户端 C │
+                │ Client A │ Client B │ Client C │
                 └────┬─────┴────┬─────┴────┬─────┘
-                     │   MCP stdio（每个客户端各起一个进程）
+                     │   MCP stdio (one process per client)
                      ▼          ▼          ▼
               ┌─────────────────────────────────┐
               │        shared_brain_mcp          │  server.py
@@ -38,38 +40,38 @@ shared-brain 的思路是：**把"事实"和"散文"分开，把"记什么"和"�
         ▼                     ▼                     ▼
   ┌───────────┐        ┌────────────┐        ┌────────────┐
   │ events.db │        │ archives   │        │ events.jsonl│
-  │ FTS5+向量 │        │ 长文切块    │        │ 审计镜像    │
-  │ 事件流     │        │ 散文层      │        │ 只追加      │
+  │ FTS5+vec  │        │ doc chunks │        │ audit mirror│
+  │ event flow│        │ prose layer│        │ append-only │
   └───────────┘        └────────────┘        └────────────┘
-        └──────── 检索时双路合并（RRF + 启发式重排）────────┘
+        └──────── dual-path retrieval (RRF + heuristic rerank) ────────┘
 ```
 
-| 层 | 位置 | 角色 |
+| Layer | Location | Role |
 |---|---|---|
-| 审计层 | `events.jsonl` | 只追加的事实来源，可人工 grep，永不删改 |
-| 检索层 | `shared_brain.db` 的 `events` 表 | FTS5 关键词 + 向量语义，RRF 融合，启发式重排 |
-| 散文层 | `shared_brain.db` 的 `archives` 表 | 长文档按节切块（≤350 字），补上事件覆盖不到的成段论述 |
+| Audit | `events.jsonl` | Append-only source of truth, greppable by hand, never rewritten |
+| Retrieval | `events` table in `shared_brain.db` | FTS5 keyword + vector semantics, RRF fusion, heuristic rerank |
+| Prose | `archives` table | Long documents chunked by section (≤350 chars), covering what events can't |
 
-两层分开的好处：事件流保持"可枚举的事实全集"，不会被长篇论述污染；归档层可以随时按源文件哈希增量重建，不影响事实。
+Keeping them apart matters: the event stream stays a *enumerable set of facts* and doesn't get polluted by long-form writing, while the archive layer can be rebuilt incrementally from source files without touching facts.
 
 ---
 
-## 快速开始
+## Quick start
 
 ```bash
 git clone <repo> && cd shared-brain
 pip install -r requirements.txt
 
-# 冒烟测试：在临时目录建库、灌示例事件、建归档、检索
+# Smoke test: builds a DB in a temp dir, seeds events, builds the archive, runs a query
 python tests/smoke.py
 
-# 跑演示评测（自带 12 道题，针对示例语料）
+# Demo evaluation (50 questions bundled, runs against the example corpus)
 python evals/run_eval.py
 ```
 
-冒烟测试不需要任何配置；首次跑会下载嵌入模型（约 90 MB），想用本地模型就设 `SB_EMBED_DIR`。
+No configuration needed for the smoke test. First run downloads the embedding model (~90 MB); set `SB_EMBED_DIR` to use a local copy instead.
 
-### 接入到 MCP 客户端
+### Wiring it into an MCP client
 
 ```json
 {
@@ -85,100 +87,100 @@ python evals/run_eval.py
 
 ---
 
-## 配置
+## Configuration
 
-全部走环境变量，代码里没有硬编码路径。
+Everything goes through environment variables. No hardcoded paths anywhere in the code.
 
-| 变量 | 默认 | 说明 |
+| Variable | Default | Meaning |
 |---|---|---|
-| `SB_DATA_DIR` | `./data` | 数据目录 |
-| `SB_DB` / `SB_JSONL` | `$SB_DATA_DIR/*` | 主库与镜像路径 |
-| `SB_EMBED_MODEL` | `BAAI/bge-small-zh-v1.5` | 嵌入模型名 |
-| `SB_EMBED_DIR` | 空 | 本地模型目录；给了就完全离线 |
-| `SB_PARTICIPANTS` | `张三,助手` | 参与方署名列表，逗号分隔 |
-| `SB_SUPERVISOR` | 空 | 监督者署名（可写日志，不计入参与方统计） |
-| `SB_ARCHIVE_SOURCES` | 示例语料 | `标签=路径;标签=路径` |
+| `SB_DATA_DIR` | `./data` | Data directory |
+| `SB_DB` / `SB_JSONL` | under `$SB_DATA_DIR` | Main DB and audit mirror |
+| `SB_EMBED_MODEL` | `BAAI/bge-small-zh-v1.5` | Embedding model name |
+| `SB_EMBED_DIR` | empty | Local model directory; forces fully offline mode |
+| `SB_PARTICIPANTS` | `张三,助手A,助手B,助手C` | Participant signatures, comma-separated |
+| `SB_SUPERVISOR` | empty | Supervisor signatures (may write, excluded from participant stats) |
+| `SB_ARCHIVE_SOURCES` | example corpus | `label=path;label=path` |
 
 ---
 
-## 协议（六条）
+## Protocol (six rules)
 
-多客户端共用一份记忆，真正的难点不是检索，是治理。这六条是被真实事故逼出来的：
+Sharing one memory across multiple clients is not mainly a retrieval problem. It's a governance problem. These six rules were each extracted from a real incident:
 
-1. **决策即写。** 拍板当下就追加事件，不等会话结束。
-2. **只追加。** 不提供改删；写错了追加一条 `correction`，旧记录留着。唯一例外是补向量——那是派生索引，不是事实。
-3. **author 是身份主键。** 严格按署名列表，约等名一律拒。两个助手不能互相代签。
-4. **冲突不裁决，只记录。** 两方口径矛盾时两条都留，等用户裁定后补一条 `decision` 收口。
-5. **读取用检索，不通读。** 先搜，不要全文灌。
-6. **查不到 ≠ 不存在。** 每次检索返回覆盖区间；两层都空才可下结论。
+1. **Write at the moment of decision.** Append immediately; do not wait for the session to end.
+2. **Append only.** No update, no delete. If you got something wrong, append a `correction` and leave the original in place. The only exception is backfilling embeddings — that's a derived index, not a fact.
+3. **`author` is an identity key.** Exact signatures only; near-matches are rejected. Two assistants may never sign for each other.
+4. **Conflicts are recorded, not adjudicated.** Keep both versions, let the user decide, then append a `decision` to close it out.
+5. **Retrieve, don't read through.** Search first. Never dump the whole log into context.
+6. **Not found ≠ does not exist.** Every query returns its coverage window. Only when both layers are empty can you conclude absence.
 
-细则见 [`docs/protocol.md`](docs/protocol.md)。
+Details in [`docs/protocol.md`](docs/protocol.md).
 
 ---
 
-## 检索效果
+## Retrieval results
 
-51 道题的评测集（41 正例、10 负例），四组同台：
+51 questions (41 positive, 10 negative), four retrievers on the same set:
 
-| 检索方式 | hit@1 | hit@5 | MRR | 负例正确拒答 |
+| Retriever | hit@1 | hit@5 | MRR | Correct abstention |
 |---|---|---|---|---|
-| 人工 grep | 7.3% | 7.3% | 0.073 | 100% |
-| 纯 FTS 关键词 | 2.4% | 14.6% | 0.079 | 20.0% |
-| 纯向量 | 26.8% | 34.1% | 0.291 | 100% |
-| 混合（无重排） | 43.9% | 92.7% | 0.625 | 80.0% |
-| **混合（含重排）** | **56.1%** | **95.1%** | **0.708** | **80.0%** |
+| Manual grep | 7.3% | 7.3% | 0.073 | 100% |
+| FTS keyword only | 2.4% | 14.6% | 0.079 | 20.0% |
+| Vector only | 26.8% | 34.1% | 0.291 | 100% |
+| Hybrid (no rerank) | 43.9% | 92.7% | 0.625 | 80.0% |
+| **Hybrid (with rerank)** | **56.1%** | **95.1%** | **0.708** | **80.0%** |
 
-三点值得说：
+Three things worth noting:
 
-- **人工 grep 在这个语料上基本无效**（hit@5 只有 7.3%），这是“为什么需要检索层”最直接的证据。
-- **双路是必要的**：纯向量 34.1% 与纯 FTS 14.6% 各有短板，混合到 95.1%。
-- **重排是廉价收益**：纯启发式（余弦 + 词覆盖 + 标题命中），不依赖任何模型，hit@1 提了 12.2 个点，且负例拒答没有下降。
+- **Manual grep is close to useless on this corpus** (hit@5 of 7.3%). That's the most direct evidence for why a retrieval layer exists at all.
+- **Two paths are necessary.** Vector-only (34.1%) and FTS-only (14.6%) each have blind spots; the hybrid reaches 95.1%.
+- **Reranking is cheap gain.** Purely heuristic (cosine + query-term coverage + title match), no model, +12.2 points of hit@1, with no drop in abstention.
 
-### 同一套代码在自带示例语料上的结果（可复现）
+### The same code on the bundled example corpus (reproducible)
 
-上面那张表的语料不可公开。为了让数字能被验证，仓库自带一套 50 题 + 91 条虚构事件 + 22 块归档，紧上面的脚本就能跑出：
+The corpus behind the table above can't be published. So the repo ships 50 questions, 91 synthetic events and 22 archive chunks — run the eval script and you get:
 
-| 检索方式 | hit@1 | hit@5 | MRR | 负例正确拒答 |
+| Retriever | hit@1 | hit@5 | MRR | Correct abstention |
 |---|---|---|---|---|
-| 人工 grep | 0.0% | 2.5% | 0.008 | 100% |
-| 纯 FTS 关键词 | 7.5% | 30.0% | 0.163 | 50.0% |
-| 纯向量 | 20.0% | 37.5% | 0.270 | 100% |
-| 混合（无重排） | 57.5% | 77.5% | 0.643 | 80.0% |
-| **混合（含重排）** | **57.5%** | **80.0%** | **0.648** | **80.0%** |
+| Manual grep | 0.0% | 2.5% | 0.008 | 100% |
+| FTS keyword only | 7.5% | 30.0% | 0.163 | 50.0% |
+| Vector only | 20.0% | 37.5% | 0.270 | 100% |
+| Hybrid (no rerank) | 57.5% | 77.5% | 0.643 | 80.0% |
+| **Hybrid (with rerank)** | **57.5%** | **80.0%** | **0.648** | **80.0%** |
 
-**两张表对不上的地方，本身就是结论。** 共同点是：grep 基本无效、双路必要、命中得有阈值。差别在重排：真实语料 +12.2 个点，示例语料 +0。
+**Where the two tables disagree is itself a finding.** Shared conclusions: grep is useless, dual-path is necessary, hit detection needs a threshold. The difference is reranking — +12.2 points on the real corpus, **+0** on the example corpus.
 
-原因不难找：真实记忆是全中文长句的工程记录，查询是口语提问，词汇重合度低，“查询词覆盖率”这个信号才有信息量。示例语料故意写得简短直白、题目又基本按事件内容改写，词汇本来就重合，重叠信号退化成噪声。
+The reason isn't hard to find: real memory is long-sentence engineering notes queried in casual language, so term overlap is low and "query-term coverage" carries signal. The example corpus is deliberately terse, and the questions are close rewrites of the event text, so overlap is already high and the signal collapses into noise.
 
-这也是把 demo 放出来的意义：**它证明流程可复现，同时证明增益不是普适的**。换一种语料风格，参数该重新标。
+That's exactly why the demo is public: **it proves the pipeline is reproducible, and simultaneously proves the gain isn't universal.** Change the corpus style and the weights need re-tuning.
 
-评测方法、题目构造与复现步骤见 [`docs/evaluation.md`](docs/evaluation.md)。
-
----
-
-## 局限（写在前面比藏在后面好）
-
-- **词表外的问题问不出来。** "实验室离心机型号"这类库里根本没有的事，检索层有 20% 的概率给出"有命中"的假信号。这类"主题相关但事实不存在"的问题需要阅读层判断，检索层解决不了。
-- **向量检索是暴力矩阵乘。** 当前实现每次查询把全库向量取出来做一次乘法。千条量级无压力，上万条需要换 ANN 索引（如 `sqlite-vec`）。
-- **没有实体关系图。** 只存事实不建图，问"A 的 B 的 C 是什么"这类多跳问题会弱。
-- **单机 SQLite。** 适合单用户多客户端，不适合多机并发写。
-- **没有记忆衰减。** 所有事件等权，不会被时间或引用频次加权。
+Method, question design and reproduction steps: [`docs/evaluation.md`](docs/evaluation.md).
 
 ---
 
-## 目录
+## Limitations (better up front than buried)
+
+- **Out-of-vocabulary questions leak.** For things that simply aren't in the store ("what model is the lab centrifuge"), the retrieval layer gives a false "hit" about 20% of the time. Distinguishing "topically adjacent" from "actually contains the answer" requires a reading layer; retrieval can't do it.
+- **Vector search is brute force.** Every query pulls the full matrix and does a dot product. Fine at a thousand events; at tens of thousands you need an ANN index (`sqlite-vec` and friends).
+- **No entity graph.** Facts are stored, relations aren't. Multi-hop questions ("the B of A's C") will be weak.
+- **Single-node SQLite.** Good for one user with several clients; not for concurrent writes across machines.
+- **No memory decay.** All events weigh the same — nothing is weighted by recency or citation frequency.
+
+---
+
+## Layout
 
 ```
 shared_brain/
-  config.py    路径与署名配置，唯一的环境变量入口
-  store.py     事件存储：校验、嵌入、FTS+向量混合检索、重排
-  archive.py   散文层：切块、脱敏、增量重建、检索
-  server.py    MCP stdio 服务器（八个工具）
-  health.py    确定性体检，不调模型
-evals/         评测脚本与题目
-examples/      示例语料与种子事件
-docs/          架构、协议、评测方法
-tests/         冒烟测试
+  config.py    Paths and signatures; the only place env vars are read
+  store.py     Event storage: validation, embedding, hybrid retrieval, rerank
+  archive.py   Prose layer: chunking, scrubbing, incremental rebuild, search
+  server.py    MCP stdio server (eight tools)
+  health.py    Deterministic health checks; no model calls
+evals/         Evaluation script and question sets
+examples/      Synthetic corpus and seed events
+docs/          Architecture notes, protocol, evaluation method (currently in Chinese)
+tests/         Smoke test
 ```
 
 ## License
