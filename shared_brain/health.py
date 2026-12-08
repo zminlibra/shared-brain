@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """共享大脑·日常体检
 只做确定性检查，不调用模型、不写事件、不改数据。全绿输出一行 OK。
-用法：python -X utf8 brain_health.py [--quiet]
+用法：python -X utf8 -m shared_brain.health [--quiet]
 退出码：0 全部正常 / 1 有异常
-报告：同目录 体检报告.md（每次覆盖，历史留最近 30 条摘要于 体检记录.jsonl）
+报告：数据目录（SB_DATA_DIR，默认 ./data）下 health_report.md（每次覆盖），
+历史留最近 30 条摘要于同目录 health_history.jsonl。
 """
 import hashlib
 import io
@@ -29,6 +30,9 @@ def check():
     """返回 (problems, warnings, info)。problems 非空即异常。"""
     problems, warnings, info = [], [], {}
     today = datetime.now().strftime("%Y-%m-%d")
+
+    # 全新数据目录里还没有表：先建库（幂等），否则下面第一条 SELECT 就报 no such table
+    brain_db.init_db()
 
     # ---- 1. JSONL 与 DB 条数一致性 ----
     jsonl_rows, bad_lines = [], []
@@ -76,13 +80,13 @@ def check():
         % ",".join("?" * len(brain_db.TYPES)), tuple(brain_db.TYPES)).fetchall()
     if bad_type:
         problems.append("type 越界：%s" % ", ".join("id%s=%s" % (r[0], r[1]) for r in bad_type[:8]))
-    # 监督者事件：允许存在，只出 info，不进五方统计（Claw 方案 A）
+    # 监督者事件：允许存在，只出 info，不进参与方统计（方案 A）
     sup_n = conn.execute(
         "SELECT COUNT(*) FROM events WHERE author IN (%s)"
         % ",".join("?" * len(brain_db.SUPERVISOR)), tuple(brain_db.SUPERVISOR)).fetchone()[0]
     info["supervisor_events"] = sup_n
 
-    # ---- 2b. source 越界（v1.4 补，Claw id93 / cc-haha id91 / Codex id85）----
+    # ---- 2b. source 越界 ----
     # 写入侧已拦，历史行只追加不能改，所以报 warning 不报 problem，否则永久红灯。
     bad_src = conn.execute(
         "SELECT id, source FROM events WHERE source IS NULL OR source NOT IN (%s)"
@@ -112,7 +116,7 @@ def check():
     # ---- 5. 向量覆盖率 ----
     novec = conn.execute("SELECT id, author FROM events WHERE vec IS NULL").fetchall()
     info["with_vector"] = st["with_vector"]
-    # 无向量降为 warning（Claw 2026-12-08 id76）：嵌入不可用时写入照常入库是设计意图，
+    # 无向量降为 warning：嵌入不可用时写入照常入库是设计意图，
     # 不能把“降级成功”报成异常；但检索语义路会漏，必须能看到并可补。
     if novec:
         warnings.append("无向量 %d 条：%s（检索语义路会漏；嵌入恢复后补向量）"
@@ -157,7 +161,7 @@ def check():
         n_arch = arch_conn.execute("SELECT COUNT(*) FROM archives").fetchone()[0]
         arch_conn.close()
         info["archive_chunks"] = n_arch
-        # 事件流隐私扫（原来只扫归档，事件流无兜底；Claw id93）
+        # 事件流隐私扫（原来只扫归档，事件流无兜底）
         # 注意：外层 conn 已在前面的检查里关闭，这里必须另开连接
         priv_ev = []
         econn = brain_db.connect()
@@ -169,7 +173,7 @@ def check():
         if priv_ev:
             warnings.append("事件流命中隐私 %d 条（只追加不改，新写入请避开）：%s"
                             % (len(priv_ev), ", ".join("id%s(%s)" % (i, a) for i, a in priv_ev[:8])))
-        # 归档隐私：存量块里命中手机号/邮箱/身份证即告警（Claw 2026-12-08 id80）
+        # 归档隐私：存量块里命中凭据/身份证即告警（口径见 docs/protocol.md §5）
         if n_arch:
             aconn = brain_db.connect()
             priv = []

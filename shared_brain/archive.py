@@ -47,10 +47,10 @@ SOURCES = _cfg.archive_sources()
 MAX_BODY = 350      # 正文上限，给节标题前缀留余量
 DATE_RE = re.compile(r"(20\d{2}-\d{2}-\d{2})")
 
-# ---------- 脱敏（归档层隐私边界；Claw id80/id94；张旻 2026-12-08 定口径） ----------
-# 张旻原话口径：“我的手机号和邮箱不用隐藏，你们处理我的工作、新 agent 接入时需要我的基本信息，
-# 没敏感到那种程度，只要不是密码密钥那些东西就行。”
-# 所以 2026-12-08 晚把规则从“掩联系方式”改为“只掩凭据 + 身份证”：
+# ---------- 脱敏（归档层隐私边界；维护者 2026-12-08 定口径） ----------
+# 口径：只掩凭据与身份证；联系方式（手机/邮箱/固话）故意不掩——它们是工作联络信息，
+# 掩掉会让“搜投稿邮箱”这类查询失效。完整理由见 docs/protocol.md §5。
+# 2026-12-08 把规则从“掩联系方式”改为“只掩凭据 + 身份证”：
 #   - 手机/固话/邮箱：**不再屏蔽**。它们是工作联络信息，掩掉反而降低检索可用性（搜“投稿邮箱”拿不到东西）。
 #   - 身份证：继续屏（不是工作必需信息，盗用风险实存）；若不需可再调。
 #   - 凭据：新增，这才是真该掩的——API key、GitHub 令牌、AWS 密钥、私钥块、显式 password=xxx。
@@ -74,7 +74,7 @@ SCRUB_RULES = [
 
 def scrub(text):
     """把凭据类内容与身份证换成占位符。幂等：已屏蔽的占位符不再匹配。
-    手机/邮箱/固话**故意不掩**（张旻 2026-12-08 定）。"""
+    手机/邮箱/固话**故意不掩**（维护者 2026-12-08 定，见 docs/protocol.md §5）。"""
     if not text:
         return text
     for pat, rep in SCRUB_RULES:
@@ -183,7 +183,7 @@ def build(files=None, force=False, verbose=True):
     files = files or SOURCES
     conn = brain_db.connect()
     _init(conn)
-    # meta 表可能还不存在（新库 init_db 后直接 rebuild 会在这里挂，Codex 2026-12-08 id85③）
+    # meta 表可能还不存在（新库 init_db 后直接 rebuild 会在这里挂）
     conn.executescript(brain_db.META_SCHEMA)
     report = []
     for spec in files:
@@ -297,7 +297,7 @@ def search(query, k=5):
         out.append({
             "id": r["id"], "origin": "archive", "source": r["source"],
             "section": r["section"], "ts_hint": r["ts_hint"],
-            # 第二道兼底：即使库里还是未重建的旧块，返回前也把联系方式掩掉
+            # 第二道兜底：即使库里还是未重建的旧块，返回前也把凭据与身份证掩掉（联系方式故意不掩）
             "body": scrub(r["body"]), "score": round(score, 5),
             "cos": round(vec_cos.get(aid, 0.0), 4),
             "matched_by": ("关键词+向量" if aid in kw_ids and aid in vec_cos

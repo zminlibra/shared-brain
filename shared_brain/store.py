@@ -25,7 +25,7 @@ PARTICIPANTS = set(_cfg.PARTICIPANTS)
 SUPERVISOR = set(_cfg.SUPERVISOR)
 AUTHORS = PARTICIPANTS | SUPERVISOR
 # source 必填口径：原话照录 / AI 归纳。缺省或空串按 AI归纳 入库（兼容老写入方），
-# 显式写了别的值一律拒（Codex 2026-12-08 反馈 id74：此前任意字符串都能进库）。
+# 显式写了别的值一律拒（此前任意字符串都能进库）。
 SOURCE_ENUM = {"原话", "AI归纳"}
 TYPES = {"decision", "milestone", "pitfall", "correction", "todo", "deliverable", "protocol", "baseline"}
 TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -101,6 +101,11 @@ def embed_query(text):
 # ---------- 数据库 ----------
 
 def connect():
+    # 数据目录可能还不存在（全新 clone 的默认 ./data）：sqlite3 不会自动建目录，
+    # 少了这一行，server 与 health 会在启动时直接抛 "unable to open database file"。
+    _db_dir = os.path.dirname(os.path.abspath(DB_PATH))
+    if _db_dir:
+        os.makedirs(_db_dir, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=30000")
@@ -132,11 +137,11 @@ def _vec_blob(vec):
 def validate_event(ev):
     """只校验不写库。返回 (ok, msg, warnings)。
     抽出来是为了让 ingest_jsonl 在花掉一次嵌入计算之前先滤掉坏行
-    （DSH 2026-12-08 反馈第五节第 4 条）。"""
+    （坏行不该浪费一次嵌入计算）。"""
     warnings = []
     if not isinstance(ev, dict):
         return False, "事件必须是 JSON 对象，收到 %s" % type(ev).__name__, []
-    # 先验类型再验非空（null/数字/数组不能进 len()，Claw 2026-12-08 实测）
+    # 先验类型再验非空（null/数字/数组不能进 len()）
     for field in ("ts", "author", "type", "topic", "content"):
         val = ev.get(field)
         if not isinstance(val, str):
@@ -150,14 +155,14 @@ def validate_event(ev):
             hint = ""
             if field == "author":
                 v = str(ev.get("author", "")).strip().lower().replace(" ", "")
-                # 常见误写直接映射，省得写入方靠猜（cc-haha 2026-12-08 写成 Claw 的教训）
+                # 提示写入方用允许值，不要用近似写法
                 hint = "。author 是身份主键，请用允许值之一，不要用近似写法。"
             return False, "非法 %s: %r（允许: %s）%s" % (
                 field, ev.get(field), "/".join(sorted(allowed)), hint), []
     if not TS_RE.match(str(ev.get("ts", ""))):
         return False, "ts 必须是 YYYY-MM-DD 日期: %r" % ev.get("ts"), []
     # source：键不存在或空白→按 AI归纳 入库（兼容老写入方）；显式传 null→拒（与 content 口径一致）；
-    # 显式写了别的值→拒。Claw 2026-12-08 反馈 id92 修正了上一版：null 曾被跳过检查直接入库。
+    # 显式写了别的值→拒。null 曾被跳过检查直接入库，已修正。
     if "source" in ev:
         src = ev.get("source")
         if src is None:
@@ -166,7 +171,7 @@ def validate_event(ev):
         if not isinstance(src, str):
             return False, "source 必须是字符串，收到 %s（%r）" % (type(src).__name__, src), []
         if src.strip() and src not in SOURCE_ENUM:
-            return False, ("非法 source: %r（允许: 原话/AI归纳）。张旻的决定、红线、偏好能照录就照录标原话，"
+            return False, ("非法 source: %r（允许: 原话/AI归纳）。用户的决定、红线、偏好能照录就照录标原话，"
                            "转述的一律标 AI归纳。" % src), []
     topic_len = len(ev.get("topic", ""))
     content_len = len(ev.get("content", ""))
@@ -188,14 +193,14 @@ def insert_event(conn, ev, vec=None, from_jsonl=0, mirror_jsonl=False):
     """校验并插入一条事件。返回 (ok, id_or_error, warnings)。
 
     vec 可为 None（嵌入模型不可用、或调用方主动只写关键词路）：此时 vec 列写 NULL，
-    事件照常入库。理由（Claw 2026-12-08 反馈 id76）：本函数原先 vec is None 直接拒写，
+    事件照常入库。理由：本函数原先 vec is None 直接拒写，
     而 log_event 嵌入失败时正是传 None，于是嵌入模型一挂整个写入就断，
     与协议 §六「写入路径永不被检索层阻塞」相反。缺向量是检索能力问题，不是数据错误。"""
     ok, msg, warnings = validate_event(ev)
     if not ok:
         return False, msg, []
     # 归一化就地落到同一个 dict 再镜像：否则会出 DB='AI归纳'、JSONL='' 的两库不一致
-    # （Claw 2026-12-08 反馈 id92②，实测复现）。复制一份，不改调用方对象。
+    # （实测复现过 DB 与 JSONL 两库不一致）。复制一份，不改调用方对象。
     ev = dict(ev)
     ev["source"] = (ev.get("source") or "AI归纳")
     if vec is None:
@@ -225,15 +230,18 @@ def append_jsonl(ev):
                        ("ts", "author", "type", "topic", "content", "source", "ref")},
                       ensure_ascii=False)
     with _jsonl_lock:
+        _jl_dir = os.path.dirname(os.path.abspath(JSONL_PATH))
+        if _jl_dir:
+            os.makedirs(_jl_dir, exist_ok=True)
         # newline='\n' 必须显式指定：文本模式在 Windows 下会把 \n 改写成 CRLF，
-        # 导致日志行尾混用、读取方 json.loads 报 Extra data（DSH 2026-12-08 报的 pitfall）
+        # 导致日志行尾混用、读取方 json.loads 报 Extra data
         with io.open(JSONL_PATH, "a", encoding="utf-8", newline="\n") as f:
             f.write(line + "\n")
 
 
 def ingest_jsonl():
     """扫描 JSONL，把尚未入库的合法事件灌入 SQLite。容错：非法行跳过并计数。
-    计数语义分开（DSH 2026-12-08 报）：inserted=新入库 / skipped=已存在 /
+    计数语义分开：inserted=新入库 / skipped=已存在 /
     rejected=校验拒收 / invalid=JSON 坏了。任何单行异常都不能中断整轮。"""
     conn = connect()
     inserted = skipped = rejected = invalid = errors = 0
@@ -261,7 +269,7 @@ def ingest_jsonl():
                     continue
                 topic = ev.get("topic") if isinstance(ev.get("topic"), str) else ""
                 content = ev.get("content") if isinstance(ev.get("content"), str) else ""
-                # 先校验再嵌入：坏行不该花掉一次嵌入计算（DSH 第五节第 4 条）
+                # 先校验再嵌入：坏行不该花掉一次嵌入计算
                 ok_v, _msg_v, _w = validate_event(ev)
                 if not ok_v:
                     rejected += 1
@@ -639,8 +647,8 @@ def stats():
     out["by_type"] = dict(conn.execute("SELECT type, COUNT(*) FROM events GROUP BY type").fetchall())
     by_author = dict(conn.execute("SELECT author, COUNT(*) FROM events GROUP BY author").fetchall())
     out["by_author"] = by_author
-    # 参与方（五方+张旻）与监督者分开：监督意见保留、可检索，但不进五方统计、不作为权威记录
-    # （方案 A，Claw 2026-12-08 提，id77/79）。by_author 仍给全量，不破已有读取方。
+    # 参与方与监督者分开：监督意见保留、可检索，但不进参与方统计、不作为权威记录
+    # （方案 A）。by_author 仍给全量，不破已有读取方。
     out["supervisor"] = {a: n for a, n in by_author.items() if a in SUPERVISOR}
     out["participants_total"] = sum(n for a, n in by_author.items() if a in PARTICIPANTS)
     out["with_vector"] = conn.execute("SELECT COUNT(*) FROM events WHERE vec IS NOT NULL").fetchone()[0]
@@ -657,7 +665,7 @@ def stats():
                                else "已达 20 条阈值，建议编译")
     # coverage 口径与 coverage()/search_events 保持一致：起点排除 baseline 分界事件，
     # 否则 stats 报 2026-08-14、search_events 报 2026-09-01，同名不同义
-    # （DSH 2026-12-08 反馈 id73）。baseline 日期另场给 earliest_any_ts。
+    # baseline 日期另场给 earliest_any_ts。
     first_real = conn.execute(
         "SELECT MIN(ts) FROM events WHERE type<>'baseline'").fetchone()[0]
     out["coverage"] = {"earliest_ts": first_real or conn.execute("SELECT MIN(ts) FROM events").fetchone()[0],
@@ -671,7 +679,7 @@ def stats():
 def backfill_vectors(verbose=False):
     """给 vec IS NULL 的事件补向量。**全库唯一的 UPDATE 例外，仅改 vec 列**。
 
-    纪律说明（Claw 2026-12-08 id95 请定，此处定）：append-only 约束的是事件“事实内容”
+    纪律说明：append-only 约束的是事件“事实内容”
     （ts/author/type/topic/content/source/ref），vec 是派生检索索引，与 FTS 索引同级，
     不是事实，所以补向量不破纪律。仍禁止碰其他列，仍不提供通用 UPDATE 入口。
     """

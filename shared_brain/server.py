@@ -21,10 +21,11 @@ server = MCPServer("shared_brain")
 def log_event(ts: str, author: str, type: str, topic: str, content: str,
               source: str = "AI归纳", ref: str = "") -> dict:
     """记录一条事件。ts=YYYY-MM-DD（事件发生日）；
-    author：六个参与方固定值 DSH/高斯/cc-haha/Codex/Claw/张旻，另有监督者专用值「豆包」
-    （非参与方，可写但不计入五方统计、不作为权威记录）；
+    author：参与方固定值由 SB_PARTICIPANTS 配置（默认 张三/助手A/助手B/助手C），
+    监督者由 SB_SUPERVISOR 配置（非参与方，可写但不计入参与方统计、不作为权威记录）；
+    写错会被拒，报错信息里会列出当前允许值。
     type 见枚举；topic 建议≤20字（硬上限 40）；content 建议≤300字（硬上限 800）。
-    source=原话（张旻原话照录）/AI归纳（转述）；ref=出处。"""
+    source=原话（用户原话照录）/AI归纳（转述）；ref=出处。"""
     conn = brain_db.connect()
     try:
         ev = {"ts": ts, "author": author, "type": type, "topic": topic,
@@ -84,7 +85,7 @@ def search_events(query: str, k: int = 8, author: str = "", type: str = "",
         except Exception as e:
             out["archive_error"] = str(e)
 
-    # 归档层也要判 hit/weak（Codex/cc-haha 2026-12-08 反馈 id85/id91）：
+    # 归档层也要判 hit/weak：
     # 不判的话查一个库里根本没有的东西，也会返回 3 块 cos≈0.32 的弱相关却提示“以 archives 为准”。
     # 兜口条件同事件流（2026-12-08 评测后收紧）：归档块是长文，余弦天然偏高，
     # 再给关键词兜底会把“冻干机保修期”这种无关查询也判成强命中（实测 cos 0.47 靠关键词通关）。
