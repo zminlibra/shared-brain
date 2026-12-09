@@ -197,7 +197,7 @@ def main():
         ("hybrid", retrieve_hybrid),
     ]
     results = {name: {"h1": 0, "h5": 0, "mrr": 0.0, "neg_ok": 0, "n_pos": 0, "n_neg": 0,
-                      "detail": []}
+                      "err": 0, "detail": []}
                for name, _ in retrievers}
 
     t0 = time.time()
@@ -211,6 +211,8 @@ def main():
             except Exception as e:
                 out = {"events": [], "archives": [], "error": str(e)}
             r = results[name]
+            if out.get("error"):
+                r["err"] += 1
             if neg:
                 r["n_neg"] += 1
                 ok = not retriever_says_hit(name, out)
@@ -235,6 +237,13 @@ def main():
                  % (st["total"], st.get("archive", {}).get("chunks", 0)
                     if isinstance(st.get("archive"), dict) else 0,
                     st["with_vector"], st["total"]))
+    err_total = sum(r["err"] for r in results.values())
+    if err_total:
+        detail = "、".join("%s %d 次" % (n, results[n]["err"])
+                           for n, _ in retrievers if results[n]["err"])
+        lines.append("提醒：%d 次检索抛异常，降级为空结果计未命中（静默降级不进命中率）：%s"
+                     % (err_total, detail))
+        print("提醒：%d 次检索抛异常，降级为空结果计未命中：%s" % (err_total, detail))
     lines.append("")
     lines.append("## 总表")
     lines.append("")

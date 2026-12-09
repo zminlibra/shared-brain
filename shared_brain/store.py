@@ -608,7 +608,7 @@ def _rerank_heuristic(mq, hits, k, idf=None):
 
     for h in hits:
         topic = h.get("topic") or ""
-        text = topic + " " + (h.get("content") or "")
+        text = topic + " " + (h.get("content") or h.get("_full") or "")
         if total > 0:
             cover = sum(w for t, w in weights.items() if t in text) / total
             in_topic = sum(w for t, w in weights.items() if t in topic) / total
@@ -662,6 +662,10 @@ def search(query, k=8, author=None, etype=None, since=None, snippet=None,
         if since and r["ts"] < since:
             continue
         ev = row_to_event(r, query=query, snippet=snippet)
+        if snippet:
+            # snippet 模式在 row_to_event 里把 content 弹掉了，但重排还要全文：
+            # 暂存一份，返回前统一剥掉，避免 snippet 模式下排序退化成只看 topic
+            ev["_full"] = r["content"]
         ev["score"] = round(score, 5)
         ev["cos"] = round(vec_cos.get(eid, 0.0), 4)
         ev["matched_by"] = ("关键词+向量" if eid in kw_ids and eid in vec_cos
@@ -701,6 +705,8 @@ def search(query, k=8, author=None, etype=None, since=None, snippet=None,
                 % (max_cos, cos_threshold))
     else:
         note = "score 为 RRF 相对分，仅限同一次查询内排序。"
+    for e in results:
+        e.pop("_full", None)
     return {"hits": results, "max_score": max_score, "max_cos": max_cos,
             "hit": hit, "note": note,
             "coverage": coverage()}

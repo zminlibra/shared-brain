@@ -28,12 +28,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: hf-${{ runner.os }}-bge-small-zh-v1.5
+          key: hf-${{ runner.os }}-bge-small-zh-v1.5-r1 # r1 为模型快照戳，换模型版本时抬后缀，避免永久命中旧缓存
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          pip install -e .
 
       - name: Smoke test
         run: python tests/smoke.py

@@ -134,7 +134,7 @@ def search_events(query: str, k: int = 8, author: str = "", type: str = "",
     out["archives_weak"] = not archives_hit
     out["archives_max_cos"] = round(archives_max_cos, 4)
     out["archives"] = [{k2: v for k2, v in a.items() if k2 != "body"} | {
-        "snippet": a["body"][:sn or 300]} for a in archives]
+        "snippet": brain_db.make_snippet(a["body"], query, sn or 300)} for a in archives]
     return out
 
 
