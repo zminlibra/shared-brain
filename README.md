@@ -112,6 +112,7 @@ Everything goes through environment variables. No hardcoded paths anywhere in th
 | `SB_PARTICIPANTS` | `张三,助手A,助手B,助手C` | Participant signatures, comma-separated |
 | `SB_SUPERVISOR` | empty | Supervisor signatures (may write, excluded from participant stats) |
 | `SB_ARCHIVE_SOURCES` | example corpus | `label=path;label=path` |
+| `SB_USE_IDF` | `0` | IDF-weighted reranking. Faster to converge when query terms usually hit the corpus; off is safer when most query terms are OOV |
 
 ---
 

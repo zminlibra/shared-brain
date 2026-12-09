@@ -109,6 +109,7 @@ export SB_EMBED_DIR=/path/to/bge-small-zh-v1.5   # 或预先下好的本地副�
 | `SB_PARTICIPANTS` | `张三,助手` | 参与方署名列表，逗号分隔 |
 | `SB_SUPERVISOR` | 空 | 监督者署名（可写日志，不计入参与方统计） |
 | `SB_ARCHIVE_SOURCES` | 示例语料 | `标签=路径;标签=路径` |
+| `SB_USE_IDF` | `0` | 重排用 IDF 加权覆盖度。查询词大多能命中语料时更准；多数查询词是未登录词时关着更稳 |
 
 ---
 
