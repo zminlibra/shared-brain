@@ -323,32 +323,64 @@ def _tokenize(query):
     return out
 
 
-def _keyword_ids(conn, query, limit=50):
+def _keyword_hits(conn, query, limit=50):
+    """关键词路。返回 (ranked_ids, specific_ids)。
+
+    2026-12-09 两处重构：
+
+    1) **泛词降权**。此前任何切词命中都算数，一个泛词可能命中几十条事件、
+       把候选池淹没；而真正有信息量的实词命中数极少，反而得不到体现。
+       现在整句命中 +10、实词命中 +3、泛词命中 +0.5，按累计分排序。
+
+    2) **返回有序列表**。原实现 `list(ids)[:limit*2]` 的顺序取决于 set 哈希，
+       而下游 `_rrf_merge` 把列表下标当 rank 用——等于给关键词路随机排序，
+       同一查询在不同进程里可能得到不同结果。现在按 (得分降序, id 升序) 输出。
+
+    specific_ids 只含"由实词命中"的文档，供上层判断这算不算强证据。
+    """
     q = query.strip().replace('"', "")
     if not q:
-        return []
-    ids = set()
-    # 整句短语命中优先（trigram 子串匹配）
+        return [], set()
+
+    score = {}
+    specific = set()
+
+    def _bump(rows, w, is_specific):
+        for r in rows:
+            eid = r[0]
+            score[eid] = score.get(eid, 0.0) + w
+            if is_specific:
+                specific.add(eid)
+
+    # 整句短语命中优先：用户原话自带上下文，天然具体
     if len(q) >= 3:
         rows = conn.execute(
             "SELECT rowid FROM events_fts WHERE events_fts MATCH ? LIMIT ?",
             ('"%s"' % q, limit)).fetchall()
-        ids.update(r[0] for r in rows)
-    # 逐词命中（OR 语义，交给 RRF 排序消化噪声）
+        _bump(rows, 10.0, True)
+
     for t in _tokenize(q)[:12]:
         tt = t.replace('"', "")
+        generic = (tt in GENERIC_TOKENS) or len(tt) < 2
+        w = 0.5 if generic else 3.0
         if len(tt) >= 3:
             rows = conn.execute(
                 "SELECT rowid FROM events_fts WHERE events_fts MATCH ? LIMIT ?",
                 ('"%s"' % tt, limit)).fetchall()
-            ids.update(r[0] for r in rows)
         else:
             like = "%" + tt + "%"
             rows = conn.execute(
                 "SELECT id FROM events WHERE topic LIKE ? OR content LIKE ? LIMIT ?",
                 (like, like, limit)).fetchall()
-            ids.update(r[0] for r in rows)
-    return list(ids)[: limit * 2]
+        _bump(rows, w, not generic)
+
+    ranked = sorted(score.items(), key=lambda kv: (-kv[1], kv[0]))
+    return [eid for eid, _ in ranked][: limit * 2], specific
+
+
+def _keyword_ids(conn, query, limit=50):
+    """兼容旧签名：只要有序 id 列表。"""
+    return _keyword_hits(conn, query, limit)[0]
 
 
 def _vector_sims(conn):
@@ -362,19 +394,28 @@ def _vector_sims(conn):
     return ids, mat
 
 
-def _vector_scored(conn, query, limit=50):
-    """返回 [(id, cos)]，按余弦降序。cos 是真实语义相似度（可与跨查询比较）。"""
+def _vector_scored(conn, query, limit=None):
+    """返回 [(id, cos)]，按余弦降序。cos 是真实语义相似度（可与跨查询比较）。
+
+    2026-12-09：limit 默认由 50 改为 None（全库）。
+    原默认 50 会把排名 50 之后的事件整个踢出向量候选池，它只能靠关键词单边进 RRF，
+    被"关键词+向量"双边命中的事件碾压，最终连 k 名都挤不进。
+    实测某次语义匹配很弱、但字面命中唯一的查询：目标事件 cos 排在第 100 名开外，
+    原实现直接让它落榜。当前规模全算一遍只是一次矩阵乘，成本可忽略；上万条再引入 ANN。
+    """
     import numpy as np
     ids, mat = _vector_sims(conn)
     if mat is None:
         return []
     qv = np.asarray(embed_query(query), dtype="float32")
     sims = mat @ qv
-    order = np.argsort(-sims)[:limit]
+    order = np.argsort(-sims)
+    if limit:
+        order = order[:limit]
     return [(ids[i], float(sims[i])) for i in order]
 
 
-def _vector_ids(conn, query, limit=50):
+def _vector_ids(conn, query, limit=None):
     return [i for i, _ in _vector_scored(conn, query, limit)]
 
 
@@ -419,6 +460,36 @@ def row_to_event(r, query=None, snippet=None):
 # 余弦相似度门限：bge-small-zh 中文短句实测，相关约 0.55+，勉强相关 0.45~0.55，弱相关 <0.45
 COS_STRONG = 0.55
 COS_WEAK = 0.45
+
+# 重排候选池上限。与返回条数 k 解耦：否则同一查询换个 k 就换一套排序。
+# 当前规模下全取；上万条量级时再按 (cos 下界 / ANN) 收敛。
+CANDIDATE_POOL = 200
+
+# 泛词表（2026-12-09）。
+# 压测暴露的假阳性源头：一段 8 字的口语查询（不含任何专有名词）里，
+# jieba 切出的"工具"在语料中命中 29 条事件，而真正带信息量的实词全库只有 1 条命中。
+# 泛词在任何语料里都高频、不携带检索信息，所以：
+#   - 不参与"实词命中"计数（不产生 hit 证据）
+#   - 只以极低权重留在候选池里（万一整句只由泛词构成，仍要有兜底结果）
+# 只收"脱离语境后无区分度"的词；领域实词一律不收。
+GENERIC_TOKENS = {
+    "那个", "这个", "那些", "这些", "那种", "这种", "什么", "怎么", "为什么",
+    "如何", "哪个", "哪些", "多少", "几个",
+    "工具", "问题", "事情", "东西", "时候", "情况", "内容", "方法", "方式",
+    "功能", "部分", "方面", "地方", "意思", "结果",
+    "一下", "一点", "一些", "我们", "你们", "他们", "自己", "大家",
+    "可以", "需要", "应该", "进行", "使用", "以及", "但是", "而且", "然后",
+    "因为", "所以", "如果", "就是", "还有", "没有", "不是", "已经", "现在",
+    "之前", "之后", "以前", "以后", "关于", "对于", "通过", "根据",
+}
+
+# 元事件降权（2026-12-09）。
+# 现象：写入一条描述检索层修复的事件后，其正文原样复述了触发该修复的用户查询，
+# 整句命中把它顶到第 1，原始目标掉到第 2；同类记录累积会持续恶化。
+# 这叫自指污染——讨论某事的记录，抢了那件事本身的排序。
+# 系数只作用于重排分数，不改 hit 判定（hit 看的是重排前的原始余弦）。
+# 实测 0.85 足以翻转一次典型污染，再低会让 protocol 类事件整体退出排序。
+PROTOCOL_PENALTY = 0.85
 
 
 # 疑问句式剥离：提问与语料的语义距离是评测里最大的误差项（正例 max_cos 中位 0.551、
@@ -480,22 +551,75 @@ def _vector_scored_prf(conn, query, limit=50, pool=3, alpha=0.6):
     return [(ids[i], float(sims2[i])) for i in order2]
 
 
-def _rerank_heuristic(mq, hits, k):
+def _term_idf(conn, terms):
+    """给查询词算库内 IDF。df 用子串计数，与关键词路 LIKE 口径一致。
+
+    2026-12-09 新增。动机：语料里一个泛词可能命中几十条，而一个关键实词只命中 1 条，
+    但重排里的 cover 把两者等权计算，等于让噪声词和强证据同票。
+    IDF 是"这个词在这套语料里有多能区分"的直接度量，不需要外部语料。
+    """
+    import math
+    N = (conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] or 1)
+    out = {}
+    for t in terms:
+        like = "%" + t + "%"
+        df = conn.execute(
+            "SELECT COUNT(*) FROM events WHERE content LIKE ? OR topic LIKE ?",
+            (like, like)).fetchone()[0]
+        # df=0：库里没有任何文档含这个词，它不可能成为证据。
+        # 返回 0 而不是高 idf，否则它会以"最稀有词"的身份独占分母权重（谁都得 0 分）。
+        out[t] = math.log((N + 1.0) / (df + 0.5)) if df > 0 else 0.0
+    return out
+
+
+def _rerank_heuristic(mq, hits, k, idf=None):
     """不依赖模型的重排：在 RRF 排序上叠加两项廉价信号。
 
     依据（2026-12-08 评测）：正例 hit@5 90.9% 但 hit@1 只有 50%——候选择够了，瓶颈在排序。
     余弦是主信号；词覆盖用于纠正“语义漂移但字面不相关”；主题词命中给更高权重，
     因为 topic 是人工提炼的短标题，命中它比命中正文长句里的词更难、也更有信息量。
+
+    2026-12-09：cover / in_topic 由“词数占比”改为 **IDF 加权占比**。
+    词数口径下，一个只被泛词命中的文档与命中关键实词的文档等权。
+    改成 IDF 加权后，实测某次口语查询里目标事件的覆盖从 0.25 抬到 0.75，
+    只命中泛词的噪声事件从 0.25 降到 0.15。
+    同时 cos 权重由 0.55 降到 0.50——模糊查询下余弦全挤在 0.40~0.45，不应压过字面强证据。
+    df=0 的词不进分母：它不可能成为证据，留着只会稀释全部候选。
+
+    另：整句本身不算“词”，只用于 FTS 短语匹配。否则一旦库里有事件原样复述了这句查询，
+    分母就永久变大，所有只命中实词的文档 cover 全被腰斩。
     """
-    q_terms = [t for t in _tokenize(mq) if len(t) >= 2]
+    _mq = (mq or "").strip()
+    q_terms = [t for t in _tokenize(mq) if len(t) >= 2 and t != _mq]
     if not q_terms:
         return hits[:k]
+
+    weights = {}
+    if idf:
+        for t in q_terms:
+            w = idf.get(t, 0.0)
+            # 泛词不进分母：它们在任何候选里都可能出现，计入权重总额只会稀释真正的证据
+            if w > 0 and t not in GENERIC_TOKENS:
+                weights[t] = w
+    total = sum(weights.values())
+    # 权重与开关联动：用 IDF 时把 cover 抬到 0.35（语义余弦在模糊查询下区分度差）；
+    # 不用 IDF 时严格保持 2026-12-08 的原始权重，等价于关闭本次重排改动。
+    w_cos, w_cover = (0.50, 0.35) if total > 0 else (0.55, 0.30)
+
     for h in hits:
         topic = h.get("topic") or ""
         text = topic + " " + (h.get("content") or "")
-        cover = sum(1 for t in q_terms if t in text) / len(q_terms)
-        in_topic = sum(1 for t in q_terms if t in topic) / len(q_terms)
-        h["_rank"] = 0.55 * h.get("cos", 0.0) + 0.30 * cover + 0.15 * in_topic
+        if total > 0:
+            cover = sum(w for t, w in weights.items() if t in text) / total
+            in_topic = sum(w for t, w in weights.items() if t in topic) / total
+        else:
+            # 无 IDF 可用时退回朴素的词数覆盖
+            cover = sum(1 for t in q_terms if t in text) / len(q_terms)
+            in_topic = sum(1 for t in q_terms if t in topic) / len(q_terms)
+        h["_rank"] = w_cos * h.get("cos", 0.0) + w_cover * cover + 0.15 * in_topic
+        # 元事件降权：protocol 类记录常在正文里复述查询原句，靠字面重合抢排位
+        if h.get("type") == "protocol":
+            h["_rank"] *= PROTOCOL_PENALTY
     ranked = sorted(hits, key=lambda h: -h["_rank"])
     for h in ranked:
         h.pop("_rank", None)
@@ -503,20 +627,28 @@ def _rerank_heuristic(mq, hits, k):
 
 
 def search(query, k=8, author=None, etype=None, since=None, snippet=None,
-           cos_threshold=COS_STRONG, use_prf=False, use_rerank=True):
+           cos_threshold=COS_STRONG, use_prf=False, use_rerank=True,
+           use_idf=None):
     """混合检索。返回 dict：hits / max_score / max_cos / hit / coverage / note。
 
     use_prf：伪相关反馈，**默认关**。2026-12-08 实测：正例零提升、负例拒答从 83.3% 降到 50%，
              它把查询向量往语料方向拉，无关查询也被拉得像相关，反而抬高误报。参数保留供日后重测。
-    use_rerank：启发式重排（不依赖模型），默认开。"""
+    use_rerank：启发式重排（不依赖模型），默认开。
+    use_idf：重排时是否用 IDF 加权覆盖度。None 表示跟随配置（config.USE_IDF，默认关）。
+             关闭时退回"命中词数占比"——在查询词大量不在语料里的场景更稳，原因见 config.py。
+    """
+    if use_idf is None:
+        use_idf = _cfg.USE_IDF
     conn = connect()
     core_q = _strip_question_words(query)
-    kw_ids = set(_keyword_ids(conn, core_q))
+    # 关键词路保留有序列表：set 会把顺序丢掉，而 RRF 正是按顺序打分的
+    kw_list, kw_spec = _keyword_hits(conn, core_q)
+    kw_ids = set(kw_list)
     vec_pairs = (_vector_scored_prf(conn, query, 50) if use_prf
                  else _vector_scored(conn, query))
     vec_cos = dict(vec_pairs)
     vec_ids = [i for i, _ in vec_pairs]
-    merged = _rrf_merge([list(kw_ids), vec_ids], [1.0, 1.0])
+    merged = _rrf_merge([kw_list, vec_ids], [1.0, 1.0])
 
     results = []
     for eid, score in merged:
@@ -535,22 +667,30 @@ def search(query, k=8, author=None, etype=None, since=None, snippet=None,
         ev["matched_by"] = ("关键词+向量" if eid in kw_ids and eid in vec_cos
                             else "关键词" if eid in kw_ids else "向量")
         results.append(ev)
-        if len(results) >= k * 3:
+        # 候选池不按 k*3 截断：k 小的时候目标事件会在重排前就被切掉，
+        # 同一个查询换个 k 就换一套排序，这不该发生。当前规模全取，重排成本可忽略。
+        if len(results) >= CANDIDATE_POOL:
             break
+
+    # IDF 要在关连接前算（重排发生在 close 之后）；use_idf 关时不计算，重排走朴素覆盖
+    idf_map = (_term_idf(conn, [t for t in _tokenize(core_q) if len(t) >= 2])
+               if use_idf else None)
     conn.close()
 
     # hit 判定用重排前的原始余弦：重排是把候选提上来，不该反过来改变“这题算不算有命中”
     raw_max_cos = round(max((e["cos"] for e in results), default=0.0), 4)
     if use_rerank and results:
-        results = _rerank_heuristic(core_q, results, k)
+        results = _rerank_heuristic(core_q, results, k, idf_map)
     else:
         results = results[:k]
 
     max_score = round(results[0]["score"], 5) if results else 0.0
     max_cos = raw_max_cos
-    # 命中判定（2026-12-08 评测后收紧）：关键词命中必须配得上弱相关余弦才算，
-    # 否则只看 max_cos。关键词路的价值退回“专有名词提前”，不再单独充当命中证据。
-    kw_strong = any(e["matched_by"] != "向量" and e.get("cos", 0.0) >= COS_WEAK
+    # 命中判定（2026-12-09 再收紧）：关键词证据必须来自**实词**。
+    # 原条件只看 matched_by 含"关键词"，而"关键词"可能只来自泛词——
+    # 一个泛词命中几十条事件、余弦又恰在 0.45 上沿，两个弱信号相乘就凑出了 hit=True。
+    # 现在要求 e["id"] 在 kw_spec 里（只由实词命中的文档），泛词不再能独立支撑命中声明。
+    kw_strong = any(e["id"] in kw_spec and e.get("cos", 0.0) >= COS_WEAK
                     for e in results)
     hit = bool(results) and (max_cos >= cos_threshold or kw_strong)
     if not results:

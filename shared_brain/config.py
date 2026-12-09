@@ -9,6 +9,7 @@
     SB_EMBED_MODEL  嵌入模型名，默认 BAAI/bge-small-zh-v1.5
     SB_EMBED_DIR    本地模型目录（可选，给了就不联网、也不查 HF 缓存）
     SB_ARCHIVE_SOURCES  归档源，格式 "标签=路径;标签=路径"，不给则用 examples/demo_corpus
+    SB_USE_IDF    重排是否用 IDF 加权覆盖度，默认关（见下）
 """
 import os
 
@@ -38,6 +39,14 @@ DEMO_CORPUS = os.path.join(REPO_DIR, "examples", "demo_corpus")
 PARTICIPANTS = [x.strip() for x in _env("SB_PARTICIPANTS", "张三,助手A,助手B,助手C").split(",") if x.strip()]
 SUPERVISOR = [x.strip() for x in _env("SB_SUPERVISOR", "").split(",") if x.strip()]
 AUTHORS = PARTICIPANTS + [x for x in SUPERVISOR if x not in PARTICIPANTS]
+
+# 重排是否用 IDF 加权覆盖度（2026-12-09）。
+#   开（SB_USE_IDF=1）：命中稀有实词权重更大，适合查询词大多能在语料里命中的场景。
+#   关（默认）：退回"命中词数占比"，适合查询词大量不在语料里的场景——
+#              此时分母只剩一两个实词，命中任意一个 cover 就满分，反而会盖掉
+#              命中更多词的文档。自带 demo 语料实测：关 57.5% / 开 55.0%（hit@1）。
+# 注意：无论开关，整句短语命中和元事件降权都照常生效。
+USE_IDF = str(_env("SB_USE_IDF", "0")).strip().lower() in ("1", "true", "yes", "on")
 
 
 def archive_sources():
